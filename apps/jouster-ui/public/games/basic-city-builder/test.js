@@ -288,19 +288,22 @@ test('Should return false when bankruptDays < 5', () => {
 console.log('Testing full game scenario...');
 test('Should reach win condition with enough residential buildings', () => {
     let state = createInitialState();
-    // Place roads and residential buildings
-    for (let i = 0; i < GRID_SIZE; i++) {
-        state.grid[0][i] = 'road';
-    }
-    for (let row = 1; row < GRID_SIZE; row++) {
+    state.money = 5000;
+    // Roads on rows 0 and 2 give rows 1 and 3 road access: 16 homes x 10 pop = 160.
+    for (const roadRow of [0, 2]) {
         for (let col = 0; col < GRID_SIZE; col++) {
-            if (state.money >= BUILDINGS.residential.cost) {
-                state = placeBuilding(state, row, col, 'residential');
-            }
+            state = placeBuilding(state, roadRow, col, 'road');
         }
     }
-    assert.strictEqual(state.population, 640);
+    for (const homeRow of [1, 3]) {
+        for (let col = 0; col < GRID_SIZE; col++) {
+            state = placeBuilding(state, homeRow, col, 'residential');
+        }
+    }
+    state = nextDay(state);
+    assert.strictEqual(state.population, 2 * GRID_SIZE * BUILDINGS.residential.pop);
     assert.strictEqual(checkWinCondition(state), true);
+    assert.strictEqual(state.winner, 'win');
 });
 
 // Print summary

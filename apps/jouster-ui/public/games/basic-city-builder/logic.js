@@ -82,6 +82,7 @@ function canPlaceBuilding(grid, row, col, buildingType) {
 function placeBuilding(state, row, col, buildingType) {
     if (state.gameOver) return state;
     if (!canPlaceBuilding(state.grid, row, col, buildingType)) return state;
+    if (state.money < BUILDINGS[buildingType].cost) return state;
 
     const newState = {
         ...state,
