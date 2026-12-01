@@ -9,6 +9,15 @@ Jouster is an interactive web platform featuring 56+ Flash experiment presets, t
 
 <!-- Last updated: November 2, 2025 -->
 
+## 🧭 What this repository is (and isn't)
+
+**Jouster is the public code for the jouster.org website**: the Angular site, its Node.js backend, Jouster Quest
+and other games/apps played on the site, and the CI/AWS setup that hosts them.
+
+It is **not** the home for the owner's Caspian voice assistant, its control page, automation tooling, or
+anything about the home network. Those live in separate private repositories. See
+[Is this the right repository?](CONTRIBUTING.md#is-this-the-right-repository) before opening a PR.
+
 ## 🌐 Live Application
 
 **Production Site**: [http://jouster-org-static.s3-website-us-east-1.amazonaws.com](http://jouster-org-static.s3-website-us-east-1.amazonaws.com)
