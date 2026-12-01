@@ -48,6 +48,12 @@ Verification: Please test by [specific action]
 
 **Key Rule:** Always use semantic search before coding to find existing patterns.
 
+**Is it Jouster work?** This repo is **public**. Jouster = the website, Jouster Quest (`libs/game`), games/apps built
+for the site, and its CI/AWS hosting. Caspian voice logic belongs in the private caspian-ha-conversation repo. The
+Caspian UI, LAA/runner, and network/devices/homelab tooling belong in private `dev-tools/`. **Never** add those here,
+and never add home-network data (devices, MACs, IPs), marker/log files (`.nabu/`), or orphan files that nothing
+imports or routes. No real change = no PR. Full rules: `CONTRIBUTING.md` → "Is this the right repository?".
+
 ---
 
 ## Coding Standards

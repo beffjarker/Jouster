@@ -5,6 +5,7 @@ Thank you for your interest in contributing to Jouster! This document provides g
 ## 📋 Table of Contents
 
 - [Code of Conduct](#code-of-conduct)
+- [Is this the right repository?](#is-this-the-right-repository)
 - [Getting Started](#getting-started)
 - [Development Workflow](#development-workflow)
 - [Pull Request Process](#pull-request-process)
@@ -18,6 +19,32 @@ Thank you for your interest in contributing to Jouster! This document provides g
 ## Code of Conduct
 
 By participating in this project, you agree to maintain a respectful and inclusive environment for all contributors.
+
+---
+
+## Is this the right repository?
+
+Jouster is a **public** repository. Before opening a PR, check that the change is Jouster work.
+
+| The change is about… | Where it goes |
+|---|---|
+| The jouster.org website (`apps/jouster-ui`, `apps/backend`, `apps/auth-mfe`) | **Jouster** |
+| Jouster Quest and other shared game code (`libs/game`, `libs/shared`) | **Jouster** |
+| A game or app built to be played on the site (`apps/jouster-ui/public/<area>/<name>/`) | **Jouster** |
+| Jouster CI/CD, preview environments, AWS hosting (`.github/`, `infrastructure/`) | **Jouster** |
+| Caspian, the owner's voice assistant: how it hears, answers or acts | A separate private repository. Not here. |
+| The Caspian control page, model lists, automation runners, home network, devices or homelab | Separate private tooling. Not here, even when a tool or voice request names "Jouster" by default. |
+
+Rules for every Jouster PR:
+
+- **Nothing private.** No home-network data (device names, MAC or IP addresses, hostnames), personal data,
+  credentials, or reports about private systems. Jouster is public.
+- **Only real, wired-in changes.** A new component or file must be imported, routed or used, and tested. Do not
+  add orphan files, placeholder reports, marker or log files (for example `.nabu/`), or `CHANGES.md`-style notes.
+  If a task makes no real change, open no PR.
+- **One base: `main`.** Branch from `main`, target `main`, and never stack a PR on another unmerged branch.
+- **Scope by code.** Title PRs by what changed (`feat(game-quest): …`, `fix(jouster-ui): …`), not by the tool
+  that opened them.
 
 ---
 
