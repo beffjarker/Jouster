@@ -21,17 +21,84 @@ const { loadSecretsIntoEnv } = require('./config/secrets');
 
 let handlerPromise = null;
 
+/**
+ * Allowlist of valid base paths. Only these values (or undefined) are
+ * accepted for API_BASE_PATH to prevent routing manipulation.
+ */
+const ALLOWED_BASE_PATHS = [
+  '/preview',
+  '/api',
+  '/staging',
+  '/prod',
+];
+
+/**
+ * Validates and returns the API_BASE_PATH if it is on the allowlist.
+ * Returns undefined if the env var is not set.
+ * @returns {string|undefined}
+ * @throws {Error} If the value is set but not in the allowlist.
+ */
+function getValidatedBasePath() {
+  const basePath = process.env.API_BASE_PATH;
+  if (!basePath) {
+    return undefined;
+  }
+  if (!ALLOWED_BASE_PATHS.includes(basePath)) {
+    throw new Error(
+      `Invalid API_BASE_PATH: "${basePath}". ` +
+      `Allowed values: ${ALLOWED_BASE_PATHS.join(', ')}`
+    );
+  }
+  return basePath;
+}
+
+/**
+ * Performs basic validation on the incoming Lambda event to ensure it
+ * has the expected structure before passing it to the Express app.
+ * @param {object} event - The Lambda event object.
+ * @throws {Error} If the event is malformed.
+ */
+function validateEvent(event) {
+  if (!event || typeof event !== 'object') {
+    throw new Error('Invalid Lambda event: event must be a non-null object.');
+  }
+  // Validate httpMethod if present (API Gateway REST API events)
+  if (event.httpMethod !== undefined) {
+    const validMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
+    if (!validMethods.includes(event.httpMethod)) {
+      throw new Error(`Invalid HTTP method: "${event.httpMethod}".`);
+    }
+  }
+  // Validate requestContext.http.method if present (API Gateway HTTP API v2 events)
+  if (
+    event.requestContext &&
+    event.requestContext.http &&
+    event.requestContext.http.method !== undefined
+  ) {
+    const validMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
+    if (!validMethods.includes(event.requestContext.http.method)) {
+      throw new Error(
+        `Invalid HTTP method in requestContext: "${event.requestContext.http.method}".`
+      );
+    }
+  }
+}
+
 async function init() {
   await loadSecretsIntoEnv(process.env);
+  const basePath = getValidatedBasePath();
   const app = require('./server');
   return serverless(app, {
     // API Gateway may serve the app under a stage path (e.g. /preview); strip it
     // so Express routes ('/api/...') match regardless of the deployed stage.
-    basePath: process.env.API_BASE_PATH || undefined,
+    basePath,
   });
 }
 
 module.exports.handler = async (event, context) => {
+  // Validate the incoming event before processing
+  validateEvent(event);
+
   if (!handlerPromise) {
     handlerPromise = init().catch((err) => {
       handlerPromise = null;
