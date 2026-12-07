@@ -20,6 +20,14 @@ const serverless = require('serverless-http');
 const { loadSecretsIntoEnv } = require('./config/secrets');
 
 let handlerPromise = null;
+let handlerInitTime = null;
+
+/**
+ * Maximum time-to-live (in milliseconds) for the cached handler.
+ * After this period, the handler will be re-initialized to pick up
+ * rotated secrets. Defaults to 1 hour; configurable via environment variable.
+ */
+const HANDLER_TTL_MS = parseInt(process.env.HANDLER_TTL_MS, 10) || 3600000;
 
 /**
  * Allowlist of valid base paths. Only these values (or undefined) are
@@ -35,13 +43,20 @@ const ALLOWED_BASE_PATHS = [
 /**
  * Validates and returns the API_BASE_PATH if it is on the allowlist.
  * Returns undefined if the env var is not set.
+ * Also rejects paths containing path traversal sequences.
  * @returns {string|undefined}
- * @throws {Error} If the value is set but not in the allowlist.
+ * @throws {Error} If the value is set but not in the allowlist or contains traversal.
  */
 function getValidatedBasePath() {
   const basePath = process.env.API_BASE_PATH;
   if (!basePath) {
     return undefined;
+  }
+  // Reject path traversal attempts
+  if (basePath.includes('..') || basePath.includes('//')) {
+    throw new Error(
+      `Invalid API_BASE_PATH: "${basePath}" contains path traversal sequences.`
+    );
   }
   if (!ALLOWED_BASE_PATHS.includes(basePath)) {
     throw new Error(
@@ -82,12 +97,34 @@ function validateEvent(event) {
       );
     }
   }
+  // Validate path does not contain null bytes or path traversal
+  const path = event.path || (event.requestContext && event.requestContext.http && event.requestContext.http.path);
+  if (path && typeof path === 'string') {
+    if (path.includes('\0')) {
+      throw new Error('Invalid request path: contains null bytes.');
+    }
+    if (path.includes('..')) {
+      throw new Error('Invalid request path: contains path traversal sequence.');
+    }
+  }
+}
+
+/**
+ * Checks whether the cached handler has exceeded its TTL.
+ * @returns {boolean} True if the handler should be re-initialized.
+ */
+function isHandlerExpired() {
+  if (!handlerInitTime) {
+    return true;
+  }
+  return (Date.now() - handlerInitTime) > HANDLER_TTL_MS;
 }
 
 async function init() {
   await loadSecretsIntoEnv(process.env);
   const basePath = getValidatedBasePath();
   const app = require('./server');
+  handlerInitTime = Date.now();
   return serverless(app, {
     // API Gateway may serve the app under a stage path (e.g. /preview); strip it
     // so Express routes ('/api/...') match regardless of the deployed stage.
@@ -99,9 +136,15 @@ module.exports.handler = async (event, context) => {
   // Validate the incoming event before processing
   validateEvent(event);
 
+  // Re-initialize if the handler TTL has expired (supports secret rotation)
+  if (isHandlerExpired()) {
+    handlerPromise = null;
+  }
+
   if (!handlerPromise) {
     handlerPromise = init().catch((err) => {
       handlerPromise = null;
+      handlerInitTime = null;
       throw err;
     });
   }
