@@ -3,6 +3,22 @@
 ## Executive Summary
 This report outlines potential security vulnerabilities identified during a review of the Jouster application architecture, specifically focusing on the `apps/backend` and `apps/jouster-ui` directories. The audit highlights risks related to credential management, server configuration, dependency management, and input validation.
 
+## Remediation Status
+
+The following recommendations from this audit have been **implemented** in the codebase:
+
+| # | Finding | Status | Implementation |
+|---|---------|--------|----------------|
+| 1 | Replace deprecated `crypto.createCipher`/`crypto.createDecipher` | ✅ Done | `credential-manager.js` now uses `aes-256-gcm` with `createCipheriv`/`createDecipheriv`, random IV, PBKDF2 key derivation with salt, and GCM authentication tags for tamper detection. Backward-compatible legacy decryption is retained for existing data. |
+| 2 | Add encryption key validation | ✅ Done | `getRawEncryptionKey()` validates presence and minimum length of `ENCRYPTION_KEY`. |
+| 3 | Wrap `JSON.parse` in try/catch | ✅ Done | Both `decryptCredentials` and `decryptLegacy` wrap `JSON.parse` in try/catch with descriptive error messages. |
+| 4 | Validate `API_BASE_PATH` against allowlist | ✅ Done | `lambda.js` validates against `ALLOWED_BASE_PATHS` and rejects path traversal sequences (`..`, `//`). |
+| 5 | Add Lambda event validation | ✅ Done | `validateEvent()` in `lambda.js` checks HTTP methods, null bytes, and path traversal in request paths. |
+| 6 | Implement secret rotation handling | ✅ Done | `lambda.js` now implements a TTL-based handler cache (default 1 hour, configurable via `HANDLER_TTL_MS`) that re-initializes to pick up rotated secrets. |
+| 7 | Run `npm audit fix` for high-severity deps | ⏳ Pending | Requires running `npm audit fix` in CI/CD pipeline. |
+| 8 | Consolidate server security headers/CSP | ⏳ Pending | Requires changes to `server.js`/`server-secure.js`. |
+| 9 | Remove `audit-report.json` from VCS | ⏳ Pending | Should be added to `.gitignore`. |
+
 ## 1. Credential Management (`credential-manager.js`)
 ### Finding: Hardcoded or Insecure Credential Handling
 **Risk Level:** Critical
@@ -46,14 +62,19 @@ module.exports = {
 - The encryption key is sourced from `process.env.ENCRYPTION_KEY`, which is correct, but there is no validation that the key exists or meets minimum length requirements before use.
 - `JSON.parse` in `decryptCredentials` is called on potentially untrusted decrypted data without a try/catch, which could cause unhandled exceptions.
 
-**Recommendation:** 
+**Remediation (Implemented):**
+- ✅ Replaced `crypto.createCipher`/`crypto.createDecipher` with `crypto.createCipheriv`/`crypto.createDecipheriv`.
+- ✅ Upgraded from AES-256-CBC to AES-256-GCM with authentication tags for tamper detection.
+- ✅ Added PBKDF2-based key derivation with random salt (100,000 iterations, SHA-512).
+- ✅ Added encryption key validation (`getRawEncryptionKey()`) checking presence and minimum length.
+- ✅ Wrapped all `JSON.parse` calls in try/catch with descriptive error messages.
+- ✅ Maintained backward compatibility with legacy CBC-encrypted data via `decryptLegacy()`.
+
+**Remaining Recommendations:** 
 - Remove all hardcoded secrets from source control.
-- Replace deprecated `crypto.createCipher`/`crypto.createDecipher` with `crypto.createCipheriv`/`crypto.createDecipheriv` using a randomly generated IV.
 - Use environment variables (`.env`) loaded via `process.env`.
 - Implement a secrets manager (e.g., AWS Secrets Manager, HashiCorp Vault) for production environments.
 - Ensure `.env` files are listed in `.gitignore`.
-- Add validation for the existence and strength of `ENCRYPTION_KEY` before use.
-- Wrap `JSON.parse` calls in try/catch to handle malformed data gracefully.
 
 ### Finding: Lack of Encryption at Rest
 **Risk Level:** High
@@ -221,13 +242,16 @@ module.exports.handler = async (event, context) => {
 - `process.env.API_BASE_PATH` is used without validation — a maliciously crafted environment variable could potentially alter routing behavior.
 - There is no input validation on the `event` object before it is passed to the Express app via `serverless-http`.
 
-**Recommendation:** 
+**Remediation (Implemented):**
+- ✅ Added `API_BASE_PATH` allowlist validation with path traversal rejection.
+- ✅ Added `validateEvent()` function checking HTTP methods, null bytes, and path traversal in request paths.
+- ✅ Implemented TTL-based handler cache expiration (default 1 hour, configurable via `HANDLER_TTL_MS`) to support secret rotation without redeployment.
+- ✅ Added `handlerInitTime` reset on initialization errors.
+
+**Remaining Recommendations:** 
 - Apply the principle of least privilege to IAM roles attached to Lambda functions.
 - Isolate sensitive data processing within a VPC if necessary.
 - Use AWS X-Ray and CloudWatch for monitoring and anomaly detection.
-- Validate `API_BASE_PATH` against an allowlist of expected values.
-- Consider adding request validation middleware that runs before the Express app processes the event.
-- Implement secret rotation handling (e.g., periodic re-initialization or TTL on the cached handler).
 
 ## 6. Audit Logs (`apps/backend/audit-report.json`)
 ### Finding: Log Exposure
@@ -249,11 +273,11 @@ module.exports.handler = async (event, context) => {
 The Jouster application requires immediate attention to credential management, server hardening, and dependency updates. Implementing the recommendations above will significantly reduce the attack surface and improve overall security posture.
 
 ### Priority Action Items
-1. **Critical**: Replace deprecated `crypto.createCipher`/`crypto.createDecipher` in `credential-manager.js` with IV-based alternatives.
-2. **High**: Run `npm audit fix` to resolve the 2 high-severity dependency vulnerabilities (`lodash.template`, `@oclif/plugin-warn-if-update-available`).
-3. **High**: Add input validation and environment variable validation in `lambda.js`.
-4. **Medium**: Consolidate server security configuration and implement CSP headers.
-5. **Low**: Remove `audit-report.json` from version control and add it to `.gitignore`.
+1. **Critical**: ✅ ~~Replace deprecated `crypto.createCipher`/`crypto.createDecipher` in `credential-manager.js` with IV-based alternatives.~~ — **Implemented**: Upgraded to AES-256-GCM with PBKDF2 key derivation, random salt/IV, and authentication tags.
+2. **High**: ⏳ Run `npm audit fix` to resolve the 2 high-severity dependency vulnerabilities (`lodash.template`, `@oclif/plugin-warn-if-update-available`).
+3. **High**: ✅ ~~Add input validation and environment variable validation in `lambda.js`.~~ — **Implemented**: Added event validation, base path allowlist, path traversal protection, and secret rotation TTL.
+4. **Medium**: ⏳ Consolidate server security configuration and implement CSP headers.
+5. **Low**: ⏳ Remove `audit-report.json` from version control and add it to `.gitignore`.
 
 ---
 *Report generated by automated security review process.*
