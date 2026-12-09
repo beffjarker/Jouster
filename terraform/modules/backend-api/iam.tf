@@ -18,6 +18,12 @@ locals {
   # Build the IAM statements, conditionally including secrets access.
   base_statements = [
     {
+      Sid      = "SessionTableMetadata"
+      Effect   = "Allow"
+      Action   = ["dynamodb:DescribeTable"]
+      Resource = "arn:aws:dynamodb:${local.region}:${local.account_id}:table/${var.sessions_table_name}"
+    },
+    {
       Sid    = "DynamoItemAccess"
       Effect = "Allow"
       Action = [
@@ -112,4 +118,3 @@ resource "aws_iam_role_policy_attachment" "codedeploy" {
   role       = aws_iam_role.codedeploy.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSCodeDeployRoleForLambda"
 }
-

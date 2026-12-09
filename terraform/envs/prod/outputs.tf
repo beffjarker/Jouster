@@ -12,6 +12,10 @@ output "function_name" {
   value = module.backend_api.function_name
 }
 
+output "function_version" {
+  value = module.backend_api.function_version
+}
+
 output "codedeploy_app_name" {
   value = module.backend_api.codedeploy_app_name
 }
@@ -23,4 +27,3 @@ output "codedeploy_deployment_group_name" {
 output "alarm_names" {
   value = module.backend_api.alarm_names
 }
-

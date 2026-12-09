@@ -6,6 +6,20 @@ run-name: "Promote stg → prod${{ inputs.dry_run && ' (dry run)' || '' }}"
 # "Rollback Frontend Production" can restore it.
 
 on:
+  workflow_call:
+    inputs:
+      confirm:
+        required: true
+        type: string
+      source_uri:
+        required: true
+        type: string
+      expected_sha:
+        required: true
+        type: string
+      dry_run:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       confirm:
@@ -30,6 +44,7 @@ env:
   AWS_REGION: us-west-2
   PROD_DOMAIN: jouster.org
   STAGING_BUCKET: stg.jouster.org
+  SOURCE_URI: ${{ inputs.source_uri || 's3://stg.jouster.org' }}
   RELEASES_BUCKET: ${{ vars.FRONTEND_RELEASES_BUCKET || 'jouster-org-releases' }}
   PROD_BUCKET_OVERRIDE: ${{ vars.PROD_FRONTEND_BUCKET }}
   PROD_DISTRIBUTION_ID_OVERRIDE: ${{ vars.PROD_CLOUDFRONT_DISTRIBUTION_ID }}
@@ -79,13 +94,20 @@ jobs:
       - name: Show staging build
         id: staging
         run: |
-          INFO=$(aws s3 cp "s3://${STAGING_BUCKET}/build-info.json" - 2>/dev/null || echo '{}')
+          INFO=$(aws s3 cp "${SOURCE_URI}/build-info.json" -)
           echo "$INFO"
-          echo "sha=$(jq -r '.sha // "unknown"' <<<"$INFO")" >> "$GITHUB_OUTPUT"
+          SHA=$(jq -er '.sha | select(type == "string" and length > 0)' <<<"$INFO")
+          if [ -n "$EXPECTED_SHA" ] && [ "$SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::Source does not match the main commit selected for this run"
+            exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
 
       - name: Planned changes
         run: |
-          bash "$RELEASE" diff "s3://${STAGING_BUCKET}"
+          bash "$RELEASE" diff "$SOURCE_URI"
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             echo "::warning title=Dry run::Nothing was deployed. Re-run with dry_run unchecked to promote."
           fi
@@ -100,7 +122,7 @@ jobs:
 
       - name: Publish staging (GREEN) to production
         if: ${{ !inputs.dry_run }}
-        run: bash "$RELEASE" publish "s3://${STAGING_BUCKET}"
+        run: bash "$RELEASE" publish "$SOURCE_URI"
 
       - name: Clear CloudFront cache (invalidate /*)
         id: invalidate
@@ -109,7 +131,7 @@ jobs:
 
       - name: Verify jouster.org serves the staging build
         if: ${{ !inputs.dry_run }}
-        run: bash "$RELEASE" verify "s3://${STAGING_BUCKET}"
+        run: bash "$RELEASE" verify "$SOURCE_URI"
 
       - name: Prune old snapshots
         if: ${{ !inputs.dry_run }}

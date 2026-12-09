@@ -5,6 +5,20 @@ name: 'Promote Frontend: QA → Staging'
 # QA and staging both use `npm run build:prod`, so the artifact is environment-agnostic.
 
 on:
+  workflow_call:
+    inputs:
+      confirm:
+        required: true
+        type: string
+      source_uri:
+        required: true
+        type: string
+      expected_sha:
+        required: true
+        type: string
+      dry_run:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       confirm:
@@ -30,6 +44,7 @@ env:
   QA_BUCKET: qa.jouster.org
   STAGING_BUCKET: stg.jouster.org
   STAGING_DOMAIN: stg.jouster.org
+  SOURCE_URI: ${{ inputs.source_uri || 's3://qa.jouster.org' }}
 
 jobs:
   promote:
@@ -56,13 +71,20 @@ jobs:
       - name: Read QA build
         id: qa
         run: |
-          if ! INFO=$(aws s3 cp "s3://${QA_BUCKET}/build-info.json" - 2>/dev/null); then
-            echo "::error::s3://${QA_BUCKET}/build-info.json not found. Re-run 'Deploy Frontend: QA' so the QA build records its commit."
+          if ! INFO=$(aws s3 cp "${SOURCE_URI}/build-info.json" -); then
+            echo "::error::Source build-info.json not found"
             exit 1
           fi
           echo "$INFO"
+          SHA=$(jq -er '.sha | select(type == "string" and length > 0)' <<<"$INFO")
+          if [ -n "$EXPECTED_SHA" ] && [ "$SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::Source does not match the main commit selected for this run"
+            exit 1
+          fi
           echo "sha=$(jq -r '.sha' <<<"$INFO")" >> "$GITHUB_OUTPUT"
           echo "ref=$(jq -r '.ref' <<<"$INFO")" >> "$GITHUB_OUTPUT"
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
 
       - name: Read current staging build
         id: stg
@@ -72,11 +94,11 @@ jobs:
           echo "sha=$(jq -r '.sha // "unknown"' <<<"$INFO")" >> "$GITHUB_OUTPUT"
 
       - name: Planned changes
-        run: aws s3 sync "s3://${QA_BUCKET}" "s3://${STAGING_BUCKET}" --delete --dryrun
+        run: aws s3 sync "$SOURCE_URI" "s3://${STAGING_BUCKET}" --delete --dryrun
 
       - name: Publish QA build to staging
         if: ${{ !inputs.dry_run }}
-        run: aws s3 sync "s3://${QA_BUCKET}" "s3://${STAGING_BUCKET}" --delete --copy-props metadata-directive --only-show-errors
+        run: aws s3 sync "$SOURCE_URI" "s3://${STAGING_BUCKET}" --delete --copy-props metadata-directive --only-show-errors
 
       - name: Invalidate staging CloudFront cache
         id: cdn
@@ -119,5 +141,5 @@ jobs:
             echo "| CloudFront | \`${{ steps.cdn.outputs.id || 'n/a' }}\` |"
             echo "| Result | ${{ job.status }} |"
             echo ""
-            echo "Next: test https://stg.jouster.org, then run **Promote Frontend: Staging → Production**."
+            echo "Automatic main releases promote to production next; manual promotion remains available for recovery."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -5,15 +5,16 @@ from QA through staging (GREEN) to production (BLUE).
 
 The repository is trunk-based: `main` is the only long-lived branch, and feature branches merge into it.
 The frontend is built **once**, when a change merges to `main`. The same artifact is then promoted
-QA → staging → production by copying S3 objects, so each environment runs exactly what the previous one tested.
+QA → staging → production automatically by copying S3 objects. Each automatic run uses an immutable archived build
+and checks its expected SHA, so a newer QA deployment cannot change an in-flight release.
 
 ## Environments
 
 | Environment | URL | Source | Deployed by |
 | ----------- | --- | ------ | ----------- |
 | QA | https://qa.jouster.org | `main` (built here) | `qa-deploy.yml` (push to `main`) |
-| GREEN / staging | https://stg.jouster.org | promoted from QA | `promote-frontend-staging.yml` (manual) |
-| BLUE / production | https://jouster.org | promoted from staging | `promote-frontend-production.yml` (manual) |
+| GREEN / staging | https://stg.jouster.org | archived QA build | `promote-frontend-staging.yml` (called after QA; manual retry) |
+| BLUE / production | https://jouster.org | archived build checked on staging | `promote-frontend-production.yml` (called after staging; manual retry) |
 
 ## Recommended pinned workflows
 
@@ -29,11 +30,11 @@ Pinning is only available in the GitHub UI. In **Actions**, select the workflow 
 
 | Workflow | Trigger | Purpose |
 | -------- | ------- | ------- |
-| `promote-frontend-staging.yml` | manual | Copy the QA artifact to staging (sync → invalidate → verify `build-info.json`) |
-| `promote-frontend-production.yml` | manual | Copy the staging artifact to production (snapshot → publish → invalidate → verify) |
+| `promote-frontend-staging.yml` | reusable, manual | Copy the immutable QA artifact to staging (sync → invalidate → verify `build-info.json`) |
+| `promote-frontend-production.yml` | reusable, manual | Copy the tested artifact to production (snapshot → publish → invalidate → verify) |
 | `rollback-frontend-production.yml` | manual | Restore a production snapshot |
 | `staging-deploy.yml` | manual | Fallback only: rebuild GREEN from a ref (e.g. a hotfix); writes `build-info.json` |
-| `qa-deploy.yml` | push `main`, manual | Build and deploy QA; writes `build-info.json` |
+| `qa-deploy.yml` | push `main`, manual | Test/build/deploy QA, archive the build, then automatically promote main through staging and production |
 | `ci.yml` | push `main` | Lint, test, build |
 | `build-preview-artifact.yml` | pull request | Build the PR preview artifact |
 | `pull-request-delete-preview.yml` | PR closed | Remove PR preview resources |
@@ -42,9 +43,18 @@ Pinning is only available in the GitHub UI. In **Actions**, select the workflow 
 | `codeql-monorepo.yml` | push, pull request | CodeQL scanning |
 | `dependency-review.yml` | pull request, merge group | Dependency vulnerability review |
 | `deploy-backend-nonprod.yml` | push `main`, manual | Backend Lambda blue/green (nonprod) |
-| `deploy-backend-prod.yml` | `v*` tag, manual | Backend Lambda blue/green canary (prod) |
+| `deploy-backend-prod.yml` | reusable (main QA pipeline), main-only manual | Backend Lambda preflight and CodeDeploy canary; gates frontend production |
 
 ## Frontend promotion (QA → GREEN)
+
+The normal path is automatic: every merge/push to `main` runs QA, then calls the staging and production workflows
+in order with the same `s3://jouster-org-releases/builds/<sha>-<run>-<attempt>` source and expected commit. A failed
+test, build, staging check or deployment blocks downstream promotion. Environment protections still apply.
+The QA credentials need write access to this archive prefix; the staging and production roles need read access to it
+in addition to their existing permissions. The archive bucket is created privately if absent. Configure an S3
+lifecycle policy on `builds/` for retention (rollback snapshots use the separate `frontend/` prefix).
+
+The following steps are the manual recovery path:
 
 1. Confirm qa.jouster.org is good. `https://qa.jouster.org/build-info.json` shows the deployed commit.
 2. Run **Promote Frontend: QA → Staging** with `confirm` = `promote` (try `dry_run` = `true` first).

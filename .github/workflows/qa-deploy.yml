@@ -14,10 +14,12 @@ permissions:
 
 concurrency:
   group: frontend-qa
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy-qa:
+    outputs:
+      source_uri: ${{ steps.archive.outputs.uri }}
     runs-on: ubuntu-latest
     # Allows for the one-time wait while a new CloudFront distribution deploys (up to ~35 min).
     timeout-minutes: 75
@@ -58,6 +60,11 @@ jobs:
       env:
         NODE_OPTIONS: '--max_old_space_size=7168'
 
+    - name: Test immutable release and backend deployment safeguards
+      run: >-
+        node --test .github/scripts/frontend-release.test.js scripts/deploy-backend-version.test.js
+        scripts/backend-bootstrap/bootstrap.spec.cjs
+
     - name: Configure AWS credentials
       uses: aws-actions/configure-aws-credentials@v4
       with:
@@ -93,6 +100,15 @@ jobs:
         echo "Deploying to QA environment..."
         aws s3 sync dist/apps/jouster-ui/browser/ s3://qa.jouster.org --delete --region us-west-2
         echo "✅ Deployment to qa.jouster.org complete!"
+
+    - name: Archive this exact build for staging and production
+      id: archive
+      env:
+        RELEASES_BUCKET: ${{ vars.FRONTEND_RELEASES_BUCKET || 'jouster-org-releases' }}
+      run: |
+        URI=$(bash .github/scripts/frontend-release.sh archive dist/apps/jouster-ui/browser \
+          "${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")
+        echo "uri=$URI" >> "$GITHUB_OUTPUT"
 
     # S3 website endpoints are HTTP-only, so QA is served through CloudFront using the
     # existing *.jouster.org ACM certificate, reading the private bucket via Origin Access Control.
@@ -239,3 +255,29 @@ jobs:
         echo "- S3 website endpoint: redirects to https://qa.jouster.org (bucket is private)"
         echo "- Build: ${{ github.sha }}"
         echo "- Branch: ${{ github.ref_name }}"
+
+  promote-staging:
+    needs: deploy-qa
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/promote-frontend-staging.yml
+    with:
+      confirm: promote
+      source_uri: ${{ needs.deploy-qa.outputs.source_uri }}
+      expected_sha: ${{ github.sha }}
+    secrets: inherit
+
+  promote-production:
+    needs: [deploy-qa, promote-staging, deploy-backend-production]
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/promote-frontend-production.yml
+    with:
+      confirm: promote
+      source_uri: ${{ needs.deploy-qa.outputs.source_uri }}
+      expected_sha: ${{ github.sha }}
+    secrets: inherit
+
+  deploy-backend-production:
+    needs: deploy-qa
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy-backend-prod.yml
+    secrets: inherit

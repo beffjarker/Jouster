@@ -9,9 +9,10 @@ terraform {
   }
 
   backend "s3" {
-    bucket = "jouster-terraform-state"
-    key    = "backend-api/prod/terraform.tfstate"
-    region = "us-east-1"
+    bucket       = "jouster-terraform-state"
+    key          = "backend-api/prod/terraform.tfstate"
+    region       = "us-east-1"
+    use_lockfile = true
   }
 }
 
@@ -58,5 +59,4 @@ module "backend_api" {
   acm_certificate_arn = var.acm_certificate_arn
   route53_zone_id     = var.route53_zone_id
 }
-
 

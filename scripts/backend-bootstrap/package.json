@@ -1,0 +1,20 @@
+{
+  "name": "jouster-backend-bootstrap",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Operator-only production backend prerequisites; never deploys application code",
+  "scripts": {
+    "test": "node --test bootstrap.spec.cjs",
+    "check": "node bootstrap.cjs --check",
+    "apply": "node bootstrap.cjs --apply"
+  },
+  "dependencies": {
+    "@aws-sdk/client-acm": "^3.0.0",
+    "@aws-sdk/client-dynamodb": "^3.0.0",
+    "@aws-sdk/client-iam": "^3.0.0",
+    "@aws-sdk/client-route-53": "^3.0.0",
+    "@aws-sdk/client-s3": "^3.0.0",
+    "@aws-sdk/client-secrets-manager": "^3.0.0",
+    "@aws-sdk/client-sts": "^3.0.0"
+  }
+}

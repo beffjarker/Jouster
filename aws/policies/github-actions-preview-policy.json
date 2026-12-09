@@ -2,6 +2,23 @@
     "Version": "2012-10-17",
     "Statement": [
         {
+            "Sid": "ReadImmutableFrontendBuilds",
+            "Effect": "Allow",
+            "Action": ["s3:ListBucket"],
+            "Resource": "arn:aws:s3:::jouster-org-releases",
+            "Condition": {
+                "StringLike": {
+                    "s3:prefix": ["builds", "builds/*"]
+                }
+            }
+        },
+        {
+            "Sid": "ReadImmutableFrontendBuildObjects",
+            "Effect": "Allow",
+            "Action": ["s3:GetObject"],
+            "Resource": "arn:aws:s3:::jouster-org-releases/builds/*"
+        },
+        {
             "Sid": "S3PreviewEnvironmentManagement",
             "Effect": "Allow",
             "Action": [
@@ -132,4 +149,3 @@
         }
     ]
 }
-
