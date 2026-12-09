@@ -2,6 +2,7 @@
 
 const { randomBytes } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const { isDeepStrictEqual } = require('node:util');
 
 const config = Object.freeze({
   account: '924677642513',
@@ -43,6 +44,10 @@ function deploymentPolicy(c = config) {
   const arn = (service, resource) => `arn:aws:${service}:${c.region}:${c.account}:${resource}`;
   const role = (suffix) => `arn:aws:iam::${c.account}:role/${c.functionName}-${suffix}`;
   const api = (path) => `arn:aws:apigateway:${c.region}::${path}`;
+  const apiTags = (resource) => {
+    const target = `arn:aws:apigateway:${c.region}::${resource}`;
+    return api(`/tags/${encodeURIComponent(target)}`);
+  };
   const allow = (Sid, Action, Resource, Condition) => ({
     Sid, Effect: 'Allow', Action, Resource, ...(Condition ? { Condition } : {}),
   });
@@ -110,6 +115,11 @@ function deploymentPolicy(c = config) {
       allow('DescribeLogGroups', ['logs:DescribeLogGroups'], '*', {
         StringEquals: { 'aws:RequestedRegion': c.region },
       }),
+      allow('ApiGatewayLogDelivery', [
+        'logs:CreateLogDelivery', 'logs:PutResourcePolicy', 'logs:UpdateLogDelivery',
+        'logs:DeleteLogDelivery', 'logs:DescribeResourcePolicies', 'logs:GetLogDelivery',
+        'logs:ListLogDeliveries',
+      ], '*'),
       allow('Alarms', [
         'cloudwatch:PutMetricAlarm', 'cloudwatch:DeleteAlarms', 'cloudwatch:DescribeAlarms',
         'cloudwatch:ListTagsForResource', 'cloudwatch:TagResource', 'cloudwatch:UntagResource',
@@ -138,8 +148,15 @@ function deploymentPolicy(c = config) {
       }),
       allow('TaggedHttpApi', ['apigateway:GET', 'apigateway:POST', 'apigateway:PATCH',
         'apigateway:PUT', 'apigateway:DELETE'], api('/apis/*'), taggedApi),
-      allow('TaggedApiTags', ['apigateway:GET', 'apigateway:POST', 'apigateway:DELETE'],
-        api(`/tags/arn:aws:apigateway:${c.region}::/apis/*`), taggedApi),
+      allow('TaggedApiTags', ['apigateway:GET', 'apigateway:POST', 'apigateway:PUT', 'apigateway:DELETE'],
+        apiTags('/v2/apis/*'), taggedApi),
+      allow('TaggedApiStage', ['apigateway:TagResource'], [
+        api('/apis/*/stages'), api('/apis/*/stages/*'),
+      ], { StringEquals: {
+        'aws:RequestTag/Project': 'Jouster',
+        'aws:RequestTag/Environment': 'prod',
+        'aws:RequestTag/Component': 'backend-api',
+      } }),
       allow('CreateDomain', ['apigateway:POST'], api('/domainnames'), {
         StringEquals: {
           'aws:RequestTag/Project': 'Jouster',
@@ -151,7 +168,7 @@ function deploymentPolicy(c = config) {
         'apigateway:PUT', 'apigateway:DELETE', 'apigateway:AddCertificateToDomain',
         'apigateway:RemoveCertificateFromDomain'], [
         api(`/domainnames/${c.domain}`), api(`/domainnames/${c.domain}/*`),
-        api(`/tags/arn:aws:apigateway:${c.region}::/domainnames/${c.domain}`),
+        apiTags(`/domainnames/${c.domain}`),
       ]),
       allow('ApiDnsRecord', ['route53:ChangeResourceRecordSets'], `arn:aws:route53:::hostedzone/${c.zoneId}`, {
         'ForAllValues:StringEquals': {
@@ -295,7 +312,7 @@ async function main(mode) {
       } });
     }
     const cors = await aws('s3', 'GetBucketCors', { Bucket: config.imagesBucket });
-    if (JSON.stringify(cors.CORSRules) !== JSON.stringify([{
+    if (!isDeepStrictEqual(cors.CORSRules, [{
       AllowedMethods: ['GET', 'HEAD'],
       AllowedOrigins: ['https://jouster.org', 'https://www.jouster.org'],
       MaxAgeSeconds: 300,
@@ -446,13 +463,13 @@ async function main(mode) {
       throw new Error('GitHub environment must allow only the main branch (not tags)');
     }
     const role = await aws('iam', 'GetRole', { RoleName: config.roleName });
-    if (JSON.stringify(JSON.parse(decodeURIComponent(role.Role.AssumeRolePolicyDocument))) !==
-        JSON.stringify(trustPolicy())) throw new Error('Unexpected OIDC trust');
+    if (!isDeepStrictEqual(JSON.parse(decodeURIComponent(role.Role.AssumeRolePolicyDocument)),
+      trustPolicy())) throw new Error('Unexpected OIDC trust');
     const policy = await aws('iam', 'GetRolePolicy', {
       RoleName: config.roleName, PolicyName: 'backend-production-deployment',
     });
-    if (JSON.stringify(JSON.parse(decodeURIComponent(policy.PolicyDocument))) !==
-        JSON.stringify(deploymentPolicy())) throw new Error('Unexpected deployment policy');
+    if (!isDeepStrictEqual(JSON.parse(decodeURIComponent(policy.PolicyDocument)),
+      deploymentPolicy())) throw new Error('Unexpected deployment policy');
     const attached = await aws('iam', 'ListAttachedRolePolicies', { RoleName: config.roleName });
     const inline = await aws('iam', 'ListRolePolicies', { RoleName: config.roleName });
     if (attached.AttachedPolicies.length || inline.PolicyNames.length !== 1 ||
