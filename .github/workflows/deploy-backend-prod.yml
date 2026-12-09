@@ -97,7 +97,7 @@ jobs:
           TF_VAR_git_sha: ${{ github.sha }}
         run: |
           terraform apply -input=false -auto-approve \
-            -var="lambda_zip_path=../../../../dist/backend/backend-lambda.zip"
+            -var="lambda_zip_path=../../../dist/backend/backend-lambda.zip"
 
       - name: Smoke-test published version and shift traffic with CodeDeploy
         env:
