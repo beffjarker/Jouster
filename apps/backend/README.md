@@ -45,6 +45,21 @@ Every `/api/*` route requires an authenticated session **except** this allowlist
 
 Tests: `npm test` (built-in `node:test`; covers the auth gate, CSRF check and session config).
 
+### Automatic production deployment
+
+Merges into `main` call `.github/workflows/deploy-backend-prod.yml` from the main QA pipeline.
+CI tests the exported Express app and Lambda HTTP API adapter, builds the Linux package,
+and publishes an immutable Lambda version with Terraform. Before shifting the `live`
+alias, it checks that version's release markers and unauthenticated API rejection.
+CodeDeploy then runs its alarm-monitored 10%-for-five-minutes canary and automatic rollback.
+The first deployment creates the alias directly because no prior version exists.
+Frontend production promotion waits for this backend deployment.
+See [the release process](../../docs/Project/RELEASE-PROCESS.md) for production prerequisites.
+
+Instagram credentials are read from environment variables (loaded from Secrets Manager
+before app initialization on Lambda); the independent credential-encryption helpers
+are not used as a server constructor.
+
 **Client (`jouster-ui`):** there is no visible login link. `Ctrl+Shift+;` opens a password dialog
 (Enter submits, Esc closes); pressed while logged in it asks "End session?" (Enter confirms, Esc
 cancels). Only genuine, non-repeated key presses count. Private menu items (e.g. Life Map) are shown

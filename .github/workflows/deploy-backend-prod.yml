@@ -1,13 +1,16 @@
 name: Deploy Backend (prod) — Lambda Blue/Green Canary
 
 on:
-  push:
-    tags: ['v*']
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   id-token: write
   contents: read
+
+concurrency:
+  group: backend-production
+  cancel-in-progress: false
 
 env:
   AWS_REGION: us-west-2
@@ -15,15 +18,29 @@ env:
 
 jobs:
   deploy:
-    name: Build + terraform apply (prod, Canary10Percent5Minutes)
+    if: github.ref == 'refs/heads/main'
+    name: Build, test and deploy (prod, Canary10Percent5Minutes)
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # Requires manual approval via the protected "backend-prod" environment.
+    # The environment is restricted to main; merge approval authorizes deployment.
     environment:
       name: backend-prod
       url: https://api.jouster.org/health
 
     steps:
+      - name: Require production deployment configuration
+        env:
+          ROLE: ${{ secrets.AWS_BACKEND_DEPLOY_ROLE_ARN }}
+          CERT: ${{ secrets.PROD_ACM_CERT_ARN }}
+          ZONE: ${{ secrets.JOUSTER_ROUTE53_ZONE_ID }}
+        run: |
+          for key in ROLE CERT ZONE; do
+            if [ -z "${!key}" ]; then
+              echo "::error::Missing backend production deployment configuration: $key (see release process)"
+              exit 1
+            fi
+          done
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -33,11 +50,25 @@ jobs:
           node-version: '20.19.0'
           cache: 'npm'
 
-      - name: Install dependencies
-        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Install backend dependencies and run deployment/authentication tests
+        run: |
+          (cd apps/backend && npm ci --prefer-offline --no-audit --no-fund && npm test)
+          node --test scripts/deploy-backend-version.test.js
 
       - name: Build Lambda package
-        run: npm run build:backend:lambda
+        run: node scripts/build-backend-lambda.js
+
+      - name: Test the actual Lambda archive and enforce upload/runtime size limits
+        run: |
+          set -euo pipefail
+          test "$(stat -c %s dist/backend/backend-lambda.zip)" -le 52428800
+          SMOKE="$RUNNER_TEMP/backend-smoke-${GITHUB_RUN_ATTEMPT}"
+          mkdir "$SMOKE"
+          unzip -q dist/backend/backend-lambda.zip -d "$SMOKE"
+          test "$(du -sb "$SMOKE" | cut -f1)" -le 262144000
+          mkdir "$SMOKE/tests"
+          cp apps/backend/tests/lambda-smoke.test.js "$SMOKE/tests/"
+          (cd "$SMOKE" && node --test tests/lambda-smoke.test.js)
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -49,32 +80,44 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.15.6
+          terraform_wrapper: false
 
       - name: Terraform init
         working-directory: ${{ env.TF_DIR }}
         run: terraform init -input=false
 
-      - name: Terraform apply (CodeDeploy Canary)
+      - name: Publish Lambda version and reconcile infrastructure
         working-directory: ${{ env.TF_DIR }}
         env:
           TF_VAR_acm_certificate_arn: ${{ secrets.PROD_ACM_CERT_ARN }}
           TF_VAR_route53_zone_id: ${{ secrets.JOUSTER_ROUTE53_ZONE_ID }}
           TF_VAR_images_bucket_name: ${{ vars.PROD_IMAGES_BUCKET }}
           TF_VAR_secret_arns: ${{ secrets.PROD_SECRET_ARNS }}
-          TF_VAR_deploy_id: ${{ github.ref_name }}
+          TF_VAR_deploy_id: ${{ github.run_id }}-${{ github.run_attempt }}
           TF_VAR_git_sha: ${{ github.sha }}
         run: |
           terraform apply -input=false -auto-approve \
-            -var="lambda_zip_path=../../../dist/backend/backend-lambda.zip"
+            -var="lambda_zip_path=../../../../dist/backend/backend-lambda.zip"
+
+      - name: Smoke-test published version and shift traffic with CodeDeploy
+        env:
+          DEPLOY_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          FUNCTION_NAME=$(terraform -chdir="$TF_DIR" output -raw function_name)
+          TARGET_VERSION=$(terraform -chdir="$TF_DIR" output -raw function_version)
+          CODEDEPLOY_APP=$(terraform -chdir="$TF_DIR" output -raw codedeploy_app_name)
+          CODEDEPLOY_GROUP=$(terraform -chdir="$TF_DIR" output -raw codedeploy_deployment_group_name)
+          export FUNCTION_NAME TARGET_VERSION CODEDEPLOY_APP CODEDEPLOY_GROUP
+          node scripts/deploy-backend-version.js
 
       - name: Smoke-test /health (verify deploy markers)
         run: |
-          set -e
-          echo "Waiting for canary to settle..."; sleep 15
-          BODY=$(curl -fsS https://api.jouster.org/health)
-          echo "$BODY"
-          echo "$BODY" | grep -q "\"gitSha\":\"${GITHUB_SHA}\"" \
-            || { echo "::error::/health gitSha did not match ${GITHUB_SHA}"; exit 1; }
+          set -euo pipefail
+          curl --retry 8 --retry-all-errors --retry-delay 10 -fsS https://api.jouster.org/health > health.json
+          jq -e --arg sha "$GITHUB_SHA" --arg deploy "$DEPLOY_ID" \
+            '.gitSha == $sha and .deployId == $deploy' health.json
+          STATUS=$(curl -sS -o /dev/null -w '%{http_code}' https://api.jouster.org/api/life-map/entries)
+          test "$STATUS" = 401 || { echo "::error::Unauthenticated API returned $STATUS, expected 401"; exit 1; }
         env:
           GITHUB_SHA: ${{ github.sha }}
-
+          DEPLOY_ID: ${{ github.run_id }}-${{ github.run_attempt }}

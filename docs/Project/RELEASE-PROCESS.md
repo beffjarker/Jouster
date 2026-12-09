@@ -6,7 +6,8 @@ Jouster uses **trunk-based development** with **build once, promote many** deplo
 
 - `main` is the only long-lived branch. There is no `develop` or `release/*` branch.
 - Every merge to `main` is built once and deployed to QA.
-- That same artifact is promoted, unchanged, to staging and then to production.
+- That same artifact is promoted automatically, unchanged, to staging and then to production after checks pass.
+- Merging a PR is the release decision. Existing GitHub environment approval rules, if configured, still apply.
 
 This replaces the earlier Git Flow process, which had `develop`, release branches, and merging `main` back to `develop`.
 
@@ -18,8 +19,8 @@ This replaces the earlier Git Flow process, which had `develop`, release branche
 |-------------|-----|--------|-------------|
 | Preview | `http://jouster-preview-prXX.s3-website-us-west-2.amazonaws.com` | PR branch | `build-preview-artifact.yml` (PR opened/updated) |
 | QA | https://qa.jouster.org | `main`, built here | `qa-deploy.yml` (push to `main`) |
-| Staging (GREEN) | https://stg.jouster.org | promoted from QA | **Promote Frontend: QA → Staging** (manual) |
-| Production (BLUE) | https://jouster.org | promoted from staging | **Promote Frontend: Staging → Production** (manual) |
+| Staging (GREEN) | https://stg.jouster.org | same archived QA build | **Promote Frontend: QA → Staging** (automatic after QA; manual retry available) |
+| Production (BLUE) | https://jouster.org | same archived build checked on staging | **Promote Frontend: Staging → Production** (automatic after staging; manual retry available) |
 
 Every environment serves `/build-info.json` with the `main` commit it is running.
 
@@ -55,22 +56,42 @@ gh pr create --base main
 
 ## Releasing
 
-1. **QA.** After a merge, `qa-deploy.yml` builds `main` and deploys it to https://qa.jouster.org. Test there.
-2. **Staging.** Run **Promote Frontend: QA → Staging** with `confirm` = `promote`. Use `dry_run` first.
-   - QA is copied to stg.jouster.org.
+1. **QA.** After a merge, `qa-deploy.yml` builds `main`, tests release safeguards, deploys to https://qa.jouster.org and archives the
+   exact build under `s3://jouster-org-releases/builds/<sha>-<run>-<attempt>/` (bucket overridable).
+2. **Staging.** The same run calls **Promote Frontend: QA → Staging** automatically.
+   - The immutable build is copied to stg.jouster.org.
    - The staging cache is invalidated.
    - The workflow checks that staging's `build-info.json` matches QA's.
-3. **Human verification.** Test stg.jouster.org. Do not skip this step: v1.0.0 was released without
-   staging verification and had to be reverted to 0.5.0.
-4. **Production.** Run **Promote Frontend: Staging → Production** with `confirm` = `promote`.
+3. **Staging verification.** The workflow requires staging's `build-info.json` to match this run's commit.
+   Configure required reviewers on the `production` environment if human approval is also needed.
+4. **Production.** After staging and the production backend deployment pass, the run calls
+   **Promote Frontend: Staging → Production** automatically.
    - Production is snapshotted first.
-   - The staging artifact is published to jouster.org.
+   - The immutable artifact checked on staging is published to jouster.org and checked over HTTPS.
 5. **Roll back if needed.** Run **Rollback Frontend Production**. It restores a snapshot.
 
 The backend follows the same trunk:
 
 - `deploy-backend-nonprod.yml` deploys on push to `main`.
-- `deploy-backend-prod.yml` deploys on `v*` tags.
+- The main frontend pipeline calls `deploy-backend-prod.yml` after QA; manual main-only retries are also available.
+  Production backend deployments queue
+  without cancelling a running canary. Configure `AWS_BACKEND_DEPLOY_ROLE_ARN`, `PROD_ACM_CERT_ARN`,
+  `JOUSTER_ROUTE53_ZONE_ID`, `PROD_SECRET_ARNS`, `PROD_IMAGES_BUCKET` and the Terraform state/IAM prerequisites first
+  using [the operator bootstrap](../../scripts/backend-bootstrap/README.md).
+- Backend CI tests authentication, persistent-session configuration, data integrity and the Lambda adapter.
+  Terraform publishes an immutable version; CI invokes that exact version for `/health` markers and an unauthenticated
+  API rejection before CodeDeploy shifts `live` through its alarm-monitored five-minute canary. Failed canaries
+  automatically roll back. The initial alias points directly at the first version because there is no prior release.
+- The `backend-prod` environment permits only `main`. Tag runs and manual runs from other refs do not deploy.
+- The production frontend calls `https://api.jouster.org/api` directly; its CloudFront origin remains static S3.
+  QA/staging use the same production build, but the production API intentionally allows browser origins only from
+  `jouster.org` and `www.jouster.org`. Use a configured nonproduction API/runtime config for private API testing there.
+
+Manual frontend promotion still accepts `confirm=promote` and `dry_run=true`. It uses the current QA/staging bucket,
+whereas the automatic chain always passes an immutable source URI and expected SHA. Automatic frontend runs queue
+without cancelling an active release. GitHub may replace a pending run with a newer pending run; the newest run still
+builds the whole main tree. Archived builds are separate from the ten rollback snapshots and need their own S3
+lifecycle/retention policy if long-term storage is unwanted.
 
 ### Versioning
 
@@ -84,7 +105,7 @@ The backend follows the same trunk:
   gh release create vX.Y.Z --generate-notes
   ```
 
-> ⚠️ Pushing a `v*` tag also triggers the backend production deploy (`deploy-backend-prod.yml`).
+Tags record releases; production backend deployment runs from `main`, not a tag.
 
 ---
 
@@ -93,7 +114,7 @@ The backend follows the same trunk:
 If `main` has no unreleased changes, fix forward:
 
 1. Open a PR to `main`.
-2. Merge it, then promote QA → staging → production as usual.
+2. Merge it; QA → staging → production runs automatically.
 
 If `main` has changes that must not ship yet:
 
@@ -110,7 +131,7 @@ If `main` has changes that must not ship yet:
 ### Do ✅
 
 - Branch from `main` and open PRs against `main`
-- Test on QA and staging before promoting to production
+- Require passing automated checks on QA/staging before production; use environment reviewers for optional human gates
 - Promote artifacts; never rebuild for staging or production
 - Check `build-info.json` to confirm what each environment runs
 

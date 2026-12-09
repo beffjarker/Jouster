@@ -13,6 +13,11 @@ output "function_name" {
   value       = aws_lambda_function.this.function_name
 }
 
+output "function_version" {
+  description = "Immutable published version to smoke-test and promote through CodeDeploy."
+  value       = aws_lambda_function.this.version
+}
+
 output "function_arn" {
   description = "Lambda function ARN."
   value       = aws_lambda_function.this.arn
@@ -46,4 +51,3 @@ output "alarm_names" {
     aws_cloudwatch_metric_alarm.apigw_5xx.alarm_name,
   ]
 }
-

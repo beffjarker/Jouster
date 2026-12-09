@@ -10,6 +10,7 @@
 # Usage: frontend-release.sh <command> [args]
 #   resolve                  Discover the prod distribution, bucket and origin path.
 #   snapshot <label>         Copy current prod into the releases bucket. Prints the snapshot id.
+#   archive <dir> <id>       Store an immutable build in the releases bucket. Prints its s3 uri.
 #   publish <s3-uri>         Replace prod contents with <s3-uri> (assets first, HTML last, then prune).
 #   diff <s3-uri>            Dry-run listing of what publish would change.
 #   invalidate               Invalidate the prod CloudFront distribution and wait for completion.
@@ -91,6 +92,16 @@ ensure_releases_bucket() {
   aws s3api put-public-access-block --bucket "$RELEASES_BUCKET" \
     --public-access-block-configuration \
     "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+}
+
+cmd_archive() {
+  local dir="${1:?build directory required}" id="${2:?unique build id required}" uri
+  [[ -f "$dir/index.html" && -f "$dir/build-info.json" ]] || die "Build is missing index.html or build-info.json"
+  [[ "$id" =~ ^[a-zA-Z0-9-]+$ ]] || die "Invalid build id"
+  ensure_releases_bucket >&2
+  uri="s3://${RELEASES_BUCKET}/builds/${id}"
+  aws s3 cp "${dir%/}/" "${uri}/" --recursive --only-show-errors >&2
+  echo "$uri"
 }
 
 cmd_snapshot() {
@@ -183,6 +194,6 @@ cmd_prune() {
 command="${1:-}"
 shift || true
 case "$command" in
-  resolve | snapshot | publish | diff | invalidate | verify | list | prune) "cmd_${command}" "$@" ;;
+  resolve | archive | snapshot | publish | diff | invalidate | verify | list | prune) "cmd_${command}" "$@" ;;
   *) die "Unknown command '${command}'. See header of $0 for usage." ;;
 esac

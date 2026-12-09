@@ -4,7 +4,7 @@ export const environment: AppEnvironment = {
   production: true,
   name: 'production',
   version: '0.6.0',
-  apiUrl: 'https://jouster.org/api',
+  apiUrl: 'https://api.jouster.org/api',
   wsUrl: 'wss://jouster.org/ws',
   baseUrl: 'https://jouster.org',
   forceHttps: true,

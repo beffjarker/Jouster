@@ -92,11 +92,17 @@ artifact is promoted through a blue/green flow (see [Release Process](docs/Proje
 | Environment | URL | How it deploys |
 | ----------- | --- | -------------- |
 | QA | http://qa.jouster.org | Automatically on push to `main` |
-| GREEN (staging) | https://stg.jouster.org | Manually via **Promote Frontend: QA → Staging** |
-| BLUE (production) | https://jouster.org | Manually via **Promote Frontend: Staging → Production** |
+| GREEN (staging) | https://stg.jouster.org | Automatically after QA passes |
+| BLUE (production) | https://jouster.org | Automatically after staging passes; snapshots production first |
 
-To release, promote QA to staging, check https://stg.jouster.org/build-info.json for the staged commit, then promote. Production
-changes need approval in the `production` environment. To trigger a workflow from a local terminal with
+Every PR merge (and other push) to `main` tests/builds the frontend and runs QA → staging → production. Each run archives
+its own immutable build, so concurrent/manual QA updates cannot change the artifact being released. Existing environment
+protection rules still apply; a required reviewer will pause automatic promotion until approved. Manual promotion,
+dry runs and rollback remain available. The same main pipeline calls the production backend workflow; its tested
+Lambda version must pass deployment before frontend production promotion. Production uses `https://api.jouster.org/api`.
+See [backend bootstrap](scripts/backend-bootstrap/README.md) for its AWS/OIDC, certificate, DNS and state prerequisites.
+
+To trigger a workflow from a local terminal with
 the [GitHub CLI](https://cli.github.com/):
 
 ```bash
