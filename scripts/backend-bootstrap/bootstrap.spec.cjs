@@ -34,7 +34,8 @@ test('deployment principal cannot read runtime secrets or production application
   const actions = deploymentPolicy().Statement.flatMap((statement) => statement.Action);
   assert.ok(actions.every((action) => !action.startsWith('secretsmanager:') && !action.startsWith('dynamodb:')));
   const wildcards = deploymentPolicy().Statement.filter((statement) => statement.Resource === '*');
-  assert.deepEqual(wildcards.map((statement) => statement.Sid), ['DescribeLogGroups', 'CallerIdentity']);
+  assert.deepEqual(wildcards.map((statement) => statement.Sid),
+    ['DescribeLogGroups', 'ApiGatewayLogDelivery', 'CallerIdentity']);
   assert.ok(actions.every((action) => !action.includes('*')));
   assert.ok(JSON.stringify(deploymentPolicy()).length < 10240);
 });
@@ -56,6 +57,37 @@ test('API mutations require production tags; DNS changes are limited to the API 
   const api = statements.find((statement) => statement.Sid === 'TaggedHttpApi');
   assert.equal(api.Condition.StringEquals['aws:ResourceTag/Environment'], 'prod');
   assert.equal(api.Condition.StringEquals['aws:ResourceTag/Component'], 'backend-api');
+  const apiTags = statements.find((statement) => statement.Sid === 'TaggedApiTags');
+  assert.ok(apiTags.Action.includes('apigateway:PUT'));
+  assert.equal(apiTags.Resource,
+    'arn:aws:apigateway:us-west-2::/tags/arn%3Aaws%3Aapigateway%3Aus-west-2%3A%3A%2Fv2%2Fapis%2F*');
+  const stage = statements.find((statement) => statement.Sid === 'TaggedApiStage');
+  assert.deepEqual(stage.Action, ['apigateway:TagResource']);
+  assert.deepEqual(stage.Resource, [
+    'arn:aws:apigateway:us-west-2::/apis/*/stages',
+    'arn:aws:apigateway:us-west-2::/apis/*/stages/*',
+  ]);
+  assert.deepEqual(stage.Condition.StringEquals, {
+    'aws:RequestTag/Project': 'Jouster',
+    'aws:RequestTag/Environment': 'prod',
+    'aws:RequestTag/Component': 'backend-api',
+  });
+  const logDelivery = statements.find((statement) => statement.Sid === 'ApiGatewayLogDelivery');
+  assert.deepEqual(logDelivery.Action, [
+    'logs:CreateLogDelivery',
+    'logs:PutResourcePolicy',
+    'logs:UpdateLogDelivery',
+    'logs:DeleteLogDelivery',
+    'logs:DescribeResourcePolicies',
+    'logs:GetLogDelivery',
+    'logs:ListLogDeliveries',
+  ]);
+  assert.equal(logDelivery.Resource, '*');
+  assert.equal(logDelivery.Condition, undefined);
+  const domain = statements.find((statement) => statement.Sid === 'ProductionDomain');
+  assert.ok(domain.Resource.includes(
+    'arn:aws:apigateway:us-west-2::/tags/arn%3Aaws%3Aapigateway%3Aus-west-2%3A%3A%2Fdomainnames%2Fapi.jouster.org',
+  ));
   const dns = statements.find((statement) => statement.Sid === 'ApiDnsRecord');
   assert.deepEqual(dns.Condition['ForAllValues:StringEquals'], {
     'route53:ChangeResourceRecordSetsNormalizedRecordNames': ['api.jouster.org'],
