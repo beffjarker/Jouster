@@ -32,6 +32,12 @@
   /* Inside a host page's iframe the host shows the title, so drop ours. */
   html.embedded, html.embedded body { background: transparent; overflow: hidden; }
   html.embedded header { display: none; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .restart { font: inherit; font-size: 0.9rem; padding: 6px 14px; border: 1px solid #c9d2dc; border-radius: 999px;
+    background: #fff; color: #2c3e50; cursor: pointer; }
+  .restart:hover { border-color: #667eea; color: #667eea; }
+  .restart:focus-visible { outline: 2px solid #667eea; outline-offset: 2px; }
+  .notes.changes { background: #eef2ff; border-color: #c7d2fe; }
   html.embedded main { padding-top: 0; }
   html.embedded .stage { margin-top: 0; }
 </style>
@@ -39,7 +45,8 @@
 <body>
 <main>
 <header><h1>BounceBack</h1><p>BounceBack.swf · 360×240 · 30 fps · 1 frame · Flash 4 · 2002-10-19</p></header>
-<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
+<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div>
+<button type="button" class="restart" id="restart" title="Start the movie again from its first frame">&#8635; Restart</button></div>
 
 <h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Button 6 · on(press)<small>DefineButton2_6/BUTTONCONDACTION on(press).as</small></h3><pre><code><span class="kw">on</span>(press){
    startDrag(<span class="string">&quot;&quot;</span>,<span class="string">&quot;0&quot;</span>);
@@ -1261,6 +1268,8 @@ var FlashPlayer = (function () {
         var i = player.frameIndex(owner, at < 0 ? s : s.slice(at + 1));
         (owner.frames[i] || []).forEach(function (op) { if (op.op === "script") player.run(owner, op.src); });
       }),
+      // Flash 5/6: an unset value is 0 in comparisons and arithmetic (the converter wraps operands)
+      __n: function (v) { return v === undefined || v === null ? 0 : v; },
       __scope: clipFn(function (c, t) { var o = player.resolve(c, t); return o ? o.scope : c.scope; }),
       updateAfterEvent: function () {},
       toggleHighQuality: function () {},
@@ -1330,6 +1339,16 @@ var FlashPlayer = (function () {
       errors: player.errors,
       get root() { return player.root.as; },
       pause: function () { paused = true; },
+      // Start again from the first frame, as reloading the page would
+      restart: function () {
+        player.focusField(null);
+        player.hover = player.pressed = null;
+        player.drag = null;
+        player.canvas.style.cursor = "";
+        player.reset();
+        paused = false;
+        player.render();
+      },
       resume: function () { paused = false; },
       gotoFrame: function (n) { // n ticks from a fresh start, for comparisons
         paused = true;
@@ -1343,7 +1362,8 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"BounceBack","version":4,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M5.0 0.0 L-0.05 0.0 -0.05 5.0 M-0.05 0.0 L-5.0 0.0 M-0.05 -5.0 L-0.05 0.0","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"3":[{"d":"M0.0 0.0 L100.0 100.0","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"5":[{"d":"M-10.0 10.0 L-10.0 -10.0 10.0 -10.0 10.0 10.0 -10.0 10.0","fill":"#8c0325","fillAlpha":0.2,"evenodd":true},{"d":"M-10.0 10.0 L-10.0 -10.0 10.0 -10.0 10.0 10.0 -10.0 10.0 Z","stroke":"#8c0325","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}]},"morphs":{},"bounds":{"1":[-5.0,-5.0,5.0,5.0],"3":[0.0,0.0,100.0,100.0],"5":[-10.0,-10.0,10.0,10.0]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"4":[[{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0]}]],"7":[[{"op":"place","depth":1,"id":6,"m":[1,0,0,1,0.0,0.0]}]],"8":[[{"op":"script","src":"stop();"}],[{"op":"script","src":"oldx = getProperty(\"../redsquare\",\"_X\");\noldy = getProperty(\"../redsquare\",\"_Y\");\nposx = getProperty(\"../cross\",\"_X\");\nposy = getProperty(\"../cross\",\"_Y\");\ndiffx = posx - oldx;\ndiffy = posy - oldy;\nstepx = stepx * eval(\"/:reversefriction\") + diffx * eval(\"/:ratio\");\nstepy = stepy * eval(\"/:reversefriction\") + diffy * eval(\"/:ratio\");\nsetProperty(\"../redsquare\",\"_X\", oldx + stepx);\nsetProperty(\"../redsquare\",\"_Y\", oldy + stepy);"}],[{"op":"script","src":"oldx = getProperty(\"../redsquare\",\"_X\");\noldy = getProperty(\"../redsquare\",\"_Y\");\nposx = getProperty(\"../cross\",\"_X\");\nposy = getProperty(\"../cross\",\"_Y\");\ndiffx = posx - oldx;\ndiffy = posy - oldy;\nstepx = stepx * eval(\"/:reversefriction\") + diffx * eval(\"/:ratio\");\nstepy = stepy * eval(\"/:reversefriction\") + diffy * eval(\"/:ratio\");\nsetProperty(\"../redsquare\",\"_X\", oldx + stepx);\nsetProperty(\"../redsquare\",\"_Y\", oldy + stepy);\ngotoAndPlay(2);"}]],"9":[[{"op":"script","src":"setProperty(\"line\",\"_visible\", 0);\nduplicateMovieClip(\"line\",\"newLine1\",16385);\nsetProperty(\"newLine1\",\"_X\", getProperty(\"redsquare\",\"_X\"));\nsetProperty(\"newLine1\",\"_Y\", getProperty(\"redsquare\",\"_Y\"));\nsetProperty(\"newLine1\",\"_xscale\", getProperty(\"cross\",\"_X\") - getProperty(\"redsquare\",\"_X\"));\nsetProperty(\"newLine1\",\"_yscale\", getProperty(\"cross\",\"_Y\") - getProperty(\"redsquare\",\"_Y\"));"},{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.05,0.0],"name":"cross"},{"op":"place","depth":3,"id":4,"m":[1,0,0,1,-50.0,-50.0],"name":"line"},{"op":"place","depth":5,"id":7,"m":[1,0,0,1,0.0,0.0],"name":"redsquare"},{"op":"place","depth":7,"id":8,"m":[0.0,0,0,0.0,0.0,0.0],"name":"bounceback"}],[{"op":"script","src":"setProperty(\"line\",\"_visible\", 0);\nduplicateMovieClip(\"line\",\"newLine1\",16385);\nsetProperty(\"newLine1\",\"_X\", getProperty(\"redsquare\",\"_X\"));\nsetProperty(\"newLine1\",\"_Y\", getProperty(\"redsquare\",\"_Y\"));\nsetProperty(\"newLine1\",\"_xscale\", getProperty(\"cross\",\"_X\") - getProperty(\"redsquare\",\"_X\"));\nsetProperty(\"newLine1\",\"_yscale\", getProperty(\"cross\",\"_Y\") - getProperty(\"redsquare\",\"_Y\"));"}]]},"labels":{},"root":[[{"op":"script","src":"reversefriction = 0.8;\nratio = 0.3;\nstop();"},{"op":"place","depth":1,"id":9,"m":[1,0,0,1,180.0,120.0]}]],"bitmaps":{},"texts":{},"buttons":{"6":{"records":[{"id":5,"depth":1,"states":["up","over","down","hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{"press":"startDrag(\"\",0);\n   with(__scope(\"../bounceback\")){\n      gotoAndStop(1);\n   }","release":"stopDrag();\n   with(__scope(\"../bounceback\")){\n      play();\n   }","releaseOutside":"stopDrag();\n   with(__scope(\"../bounceback\")){\n      play();\n   }"},"menu":false}},"fonts":{},"warnings":[]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"BounceBack","version":4,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M5.0 0.0 L-0.05 0.0 -0.05 5.0 M-0.05 0.0 L-5.0 0.0 M-0.05 -5.0 L-0.05 0.0","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"3":[{"d":"M0.0 0.0 L100.0 100.0","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"5":[{"d":"M-10.0 10.0 L-10.0 -10.0 10.0 -10.0 10.0 10.0 -10.0 10.0","fill":"#8c0325","fillAlpha":0.2,"evenodd":true},{"d":"M-10.0 10.0 L-10.0 -10.0 10.0 -10.0 10.0 10.0 -10.0 10.0 Z","stroke":"#8c0325","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}]},"morphs":{},"bounds":{"1":[-5.0,-5.0,5.0,5.0],"3":[0.0,0.0,100.0,100.0],"5":[-10.0,-10.0,10.0,10.0]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"4":[[{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0]}]],"7":[[{"op":"place","depth":1,"id":6,"m":[1,0,0,1,0.0,0.0]}]],"8":[[{"op":"script","src":"stop();"}],[{"op":"script","src":"oldx = getProperty(\"../redsquare\",\"_X\");\noldy = getProperty(\"../redsquare\",\"_Y\");\nposx = getProperty(\"../cross\",\"_X\");\nposy = getProperty(\"../cross\",\"_Y\");\ndiffx = posx - oldx;\ndiffy = posy - oldy;\nstepx = stepx * eval(\"/:reversefriction\") + diffx * eval(\"/:ratio\");\nstepy = stepy * eval(\"/:reversefriction\") + diffy * eval(\"/:ratio\");\nsetProperty(\"../redsquare\",\"_X\", oldx + stepx);\nsetProperty(\"../redsquare\",\"_Y\", oldy + stepy);"}],[{"op":"script","src":"oldx = getProperty(\"../redsquare\",\"_X\");\noldy = getProperty(\"../redsquare\",\"_Y\");\nposx = getProperty(\"../cross\",\"_X\");\nposy = getProperty(\"../cross\",\"_Y\");\ndiffx = posx - oldx;\ndiffy = posy - oldy;\nstepx = stepx * eval(\"/:reversefriction\") + diffx * eval(\"/:ratio\");\nstepy = stepy * eval(\"/:reversefriction\") + diffy * eval(\"/:ratio\");\nsetProperty(\"../redsquare\",\"_X\", oldx + stepx);\nsetProperty(\"../redsquare\",\"_Y\", oldy + stepy);\ngotoAndPlay(2);"}]],"9":[[{"op":"script","src":"setProperty(\"line\",\"_visible\", 0);\nduplicateMovieClip(\"line\",\"newLine1\",16385);\nsetProperty(\"newLine1\",\"_X\", getProperty(\"redsquare\",\"_X\"));\nsetProperty(\"newLine1\",\"_Y\", getProperty(\"redsquare\",\"_Y\"));\nsetProperty(\"newLine1\",\"_xscale\", getProperty(\"cross\",\"_X\") - getProperty(\"redsquare\",\"_X\"));\nsetProperty(\"newLine1\",\"_yscale\", getProperty(\"cross\",\"_Y\") - getProperty(\"redsquare\",\"_Y\"));"},{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.05,0.0],"name":"cross"},{"op":"place","depth":3,"id":4,"m":[1,0,0,1,-50.0,-50.0],"name":"line"},{"op":"place","depth":5,"id":7,"m":[1,0,0,1,0.0,0.0],"name":"redsquare"},{"op":"place","depth":7,"id":8,"m":[0.0,0,0,0.0,0.0,0.0],"name":"bounceback"}],[{"op":"script","src":"setProperty(\"line\",\"_visible\", 0);\nduplicateMovieClip(\"line\",\"newLine1\",16385);\nsetProperty(\"newLine1\",\"_X\", getProperty(\"redsquare\",\"_X\"));\nsetProperty(\"newLine1\",\"_Y\", getProperty(\"redsquare\",\"_Y\"));\nsetProperty(\"newLine1\",\"_xscale\", getProperty(\"cross\",\"_X\") - getProperty(\"redsquare\",\"_X\"));\nsetProperty(\"newLine1\",\"_yscale\", getProperty(\"cross\",\"_Y\") - getProperty(\"redsquare\",\"_Y\"));"}]]},"labels":{},"root":[[{"op":"script","src":"reversefriction = 0.8;\nratio = 0.3;\nstop();"},{"op":"place","depth":1,"id":9,"m":[1,0,0,1,180.0,120.0]}]],"bitmaps":{},"texts":{},"buttons":{"6":{"records":[{"id":5,"depth":1,"states":["up","over","down","hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{"press":"startDrag(\"\",0);\n   with(__scope(\"../bounceback\")){\n      gotoAndStop(1);\n   }","release":"stopDrag();\n   with(__scope(\"../bounceback\")){\n      play();\n   }","releaseOutside":"stopDrag();\n   with(__scope(\"../bounceback\")){\n      play();\n   }"},"menu":false}},"fonts":{},"warnings":[],"changes":[]});
+document.getElementById("restart").addEventListener("click", function () { window.flash.restart(); });
 </script>
 </body>
 </html>

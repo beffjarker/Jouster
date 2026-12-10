@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 19:59",
+  "generated": "2026-12-09 20:45",
   "experiments": [
     {
       "slug": "dna_trailer",
@@ -13,6 +13,7 @@
       "swfVersion": 5,
       "scripts": 14,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "dna_trailer.html"
     },
@@ -28,6 +29,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "3points-drawbetween.html"
     },
@@ -43,6 +45,7 @@
       "swfVersion": 5,
       "scripts": 4,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "test.html"
     },
@@ -58,6 +61,7 @@
       "swfVersion": 4,
       "scripts": 8,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "BounceBack.html"
     },
@@ -73,6 +77,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "christmasTree.html"
     },
@@ -88,6 +93,7 @@
       "swfVersion": 6,
       "scripts": 0,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "shapes.html"
     },
@@ -103,6 +109,7 @@
       "swfVersion": 6,
       "scripts": 0,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "shapes2.html"
     },
@@ -118,6 +125,7 @@
       "swfVersion": 5,
       "scripts": 2,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "degreeRadianConversion.html"
     },
@@ -133,6 +141,7 @@
       "swfVersion": 4,
       "scripts": 12,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "Delayeddragmenu.html"
     },
@@ -148,6 +157,7 @@
       "swfVersion": 6,
       "scripts": 4,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "fibonacci_sequence.html"
     },
@@ -163,6 +173,7 @@
       "swfVersion": 4,
       "scripts": 13,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "follow.html"
     },
@@ -178,6 +189,7 @@
       "swfVersion": 4,
       "scripts": 13,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "follow2.html"
     },
@@ -193,6 +205,7 @@
       "swfVersion": 5,
       "scripts": 0,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "golden_ratio.html"
     },
@@ -208,6 +221,7 @@
       "swfVersion": 5,
       "scripts": 0,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "golden_ratio2.html"
     },
@@ -223,6 +237,7 @@
       "swfVersion": 5,
       "scripts": 2,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "golden_ratio3.html"
     },
@@ -238,6 +253,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "golden_ratio4.html"
     },
@@ -253,6 +269,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "golden_ratio5.html"
     },
@@ -268,6 +285,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "golden_ratio6.html"
     },
@@ -283,6 +301,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "golden_ratio7.html"
     },
@@ -298,6 +317,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "golden_ratio8.html"
     },
@@ -313,6 +333,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "golden_ratio9.html"
     },
@@ -328,6 +349,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "LinedNet.html"
     },
@@ -343,6 +365,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "LinedNet2.html"
     },
@@ -358,6 +381,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "LinedNet3.html"
     },
@@ -373,6 +397,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "lines2.html"
     },
@@ -388,6 +413,7 @@
       "swfVersion": 6,
       "scripts": 6,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "orbit.html"
     },
@@ -403,6 +429,7 @@
       "swfVersion": 5,
       "scripts": 4,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "orbit2.html"
     },
@@ -418,23 +445,9 @@
       "swfVersion": 5,
       "scripts": 4,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "orbit3.html"
-    },
-    {
-      "slug": "PacketSpeed",
-      "title": "PacketSpeed",
-      "source": "PacketSpeed.swf",
-      "date": "2001-01-23",
-      "width": 530.0,
-      "height": 300.0,
-      "fps": 12.0,
-      "frames": 3,
-      "swfVersion": 4,
-      "scripts": 11,
-      "warnings": [],
-      "status": "ok",
-      "page": "PacketSpeed.html"
     },
     {
       "slug": "pinwheel",
@@ -448,6 +461,7 @@
       "swfVersion": 6,
       "scripts": 0,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "pinwheel.html"
     },
@@ -461,8 +475,11 @@
       "fps": 18.0,
       "frames": 100,
       "swfVersion": 4,
-      "scripts": 12,
+      "scripts": 11,
       "warnings": [],
+      "changes": [
+        "Left out: the PrayStation credits text and the Download Zip File link."
+      ],
       "status": "ok",
       "page": "random_connections.html"
     },
@@ -478,6 +495,7 @@
       "swfVersion": 4,
       "scripts": 9,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "randomimageplacer-follow2.html"
     },
@@ -493,6 +511,7 @@
       "swfVersion": 4,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "randomimageplacer.html"
     },
@@ -508,6 +527,7 @@
       "swfVersion": 6,
       "scripts": 4,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "randomxymovement.html"
     },
@@ -523,6 +543,7 @@
       "swfVersion": 4,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "selfduplication-test.html"
     },
@@ -538,6 +559,7 @@
       "swfVersion": 6,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "selfduplication.html"
     },
@@ -553,6 +575,7 @@
       "swfVersion": 6,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "selfduplication2.html"
     },
@@ -568,6 +591,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "circle.html"
     },
@@ -583,6 +607,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "circle2.html"
     },
@@ -598,6 +623,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "circle3.html"
     },
@@ -613,6 +639,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "circle4.html"
     },
@@ -628,6 +655,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "circle5.html"
     },
@@ -643,6 +671,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "circle6.html"
     },
@@ -658,6 +687,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "circle7.html"
     },
@@ -673,6 +703,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "circle8.html"
     },
@@ -688,6 +719,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "circle9.html"
     },
@@ -703,6 +735,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave.html"
     },
@@ -718,6 +751,7 @@
       "swfVersion": 5,
       "scripts": 8,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave10.html"
     },
@@ -733,6 +767,7 @@
       "swfVersion": 5,
       "scripts": 6,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave11.html"
     },
@@ -748,6 +783,7 @@
       "swfVersion": 5,
       "scripts": 10,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave12.html"
     },
@@ -763,6 +799,7 @@
       "swfVersion": 5,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave13.html"
     },
@@ -778,6 +815,7 @@
       "swfVersion": 5,
       "scripts": 9,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave14.html"
     },
@@ -793,6 +831,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave2.html"
     },
@@ -808,6 +847,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave3.html"
     },
@@ -823,6 +863,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave4.html"
     },
@@ -838,6 +879,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave5.html"
     },
@@ -853,6 +895,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave6.html"
     },
@@ -868,6 +911,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave7.html"
     },
@@ -883,6 +927,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave8.html"
     },
@@ -898,6 +943,7 @@
       "swfVersion": 5,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "wave9.html"
     },
@@ -913,6 +959,7 @@
       "swfVersion": 5,
       "scripts": 6,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "worm.html"
     },
@@ -928,6 +975,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch00.html"
     },
@@ -943,6 +991,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch02.html"
     },
@@ -958,6 +1007,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch03.html"
     },
@@ -973,6 +1023,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch04.html"
     },
@@ -988,6 +1039,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch05.html"
     },
@@ -1003,6 +1055,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch06.html"
     },
@@ -1018,6 +1071,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch07.html"
     },
@@ -1033,6 +1087,7 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch08.html"
     },
@@ -1048,6 +1103,7 @@
       "swfVersion": 4,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch09.html"
     },
@@ -1063,6 +1119,7 @@
       "swfVersion": 4,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch10.html"
     },
@@ -1078,6 +1135,7 @@
       "swfVersion": 4,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch11.html"
     },
@@ -1093,6 +1151,7 @@
       "swfVersion": 4,
       "scripts": 6,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch12.html"
     },
@@ -1108,23 +1167,9 @@
       "swfVersion": 4,
       "scripts": 7,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sketch13.html"
-    },
-    {
-      "slug": "SpectrumAnalyzer",
-      "title": "SpectrumAnalyzer",
-      "source": "spectrumAnalyzer/SpectrumAnalyzer.swf",
-      "date": "2002-01-28",
-      "width": 75.0,
-      "height": 50.0,
-      "fps": 32.0,
-      "frames": 1,
-      "swfVersion": 5,
-      "scripts": 0,
-      "warnings": [],
-      "status": "ok",
-      "page": "SpectrumAnalyzer.html"
     },
     {
       "slug": "spiral",
@@ -1138,6 +1183,7 @@
       "swfVersion": 5,
       "scripts": 2,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "spiral.html"
     },
@@ -1153,6 +1199,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_1.html"
     },
@@ -1168,6 +1215,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_10.html"
     },
@@ -1183,6 +1231,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_11.html"
     },
@@ -1198,6 +1247,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_12.html"
     },
@@ -1213,6 +1263,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_13.html"
     },
@@ -1228,6 +1279,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_14.html"
     },
@@ -1243,6 +1295,7 @@
       "swfVersion": 5,
       "scripts": 6,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_15.html"
     },
@@ -1258,6 +1311,7 @@
       "swfVersion": 6,
       "scripts": 2,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_2.html"
     },
@@ -1273,6 +1327,7 @@
       "swfVersion": 6,
       "scripts": 2,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_3.html"
     },
@@ -1288,6 +1343,7 @@
       "swfVersion": 6,
       "scripts": 2,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_4.html"
     },
@@ -1303,6 +1359,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_5.html"
     },
@@ -1318,6 +1375,7 @@
       "swfVersion": 6,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_6.html"
     },
@@ -1333,6 +1391,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_7.html"
     },
@@ -1348,6 +1407,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_8.html"
     },
@@ -1363,6 +1423,7 @@
       "swfVersion": 5,
       "scripts": 3,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "sunflower_9.html"
     },
@@ -1378,6 +1439,7 @@
       "swfVersion": 4,
       "scripts": 5,
       "warnings": [],
+      "changes": [],
       "status": "ok",
       "page": "testmovingmovie.html"
     },
@@ -1393,6 +1455,9 @@
       "swfVersion": 5,
       "scripts": 4,
       "warnings": [],
+      "changes": [
+        "The original reads _parent._mousex, which is not a Flash property, so the strip ignored the mouse. It reads _xmouse here, as the Flash 4 version does with its mouse-position clip."
+      ],
       "status": "ok",
       "page": "testmovingmovie_flash5.html"
     }

@@ -32,6 +32,12 @@
   /* Inside a host page's iframe the host shows the title, so drop ours. */
   html.embedded, html.embedded body { background: transparent; overflow: hidden; }
   html.embedded header { display: none; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .restart { font: inherit; font-size: 0.9rem; padding: 6px 14px; border: 1px solid #c9d2dc; border-radius: 999px;
+    background: #fff; color: #2c3e50; cursor: pointer; }
+  .restart:hover { border-color: #667eea; color: #667eea; }
+  .restart:focus-visible { outline: 2px solid #667eea; outline-offset: 2px; }
+  .notes.changes { background: #eef2ff; border-color: #c7d2fe; }
   html.embedded main { padding-top: 0; }
   html.embedded .stage { margin-top: 0; }
 </style>
@@ -39,7 +45,8 @@
 <body>
 <main>
 <header><h1>sketch09</h1><p>sketch/sketch09.swf · 640×272 · 120 fps · 1 frame · Flash 4 · 2001-03-21</p></header>
-<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
+<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div>
+<button type="button" class="restart" id="restart" title="Start the movie again from its first frame">&#8635; Restart</button></div>
 
 <h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Movie clip 5 · frame 1<small>DefineSprite_5/frame_1/DoAction.as</small></h3><pre><code>linecount += <span class="string">&quot;1&quot;</span>;
 duplicateMovieClip(<span class="string">&quot;../line&quot;</span>,<span class="string">&quot;newline&quot;</span> add linecount,linecount + <span class="number">16384</span>);
@@ -1261,6 +1268,8 @@ var FlashPlayer = (function () {
         var i = player.frameIndex(owner, at < 0 ? s : s.slice(at + 1));
         (owner.frames[i] || []).forEach(function (op) { if (op.op === "script") player.run(owner, op.src); });
       }),
+      // Flash 5/6: an unset value is 0 in comparisons and arithmetic (the converter wraps operands)
+      __n: function (v) { return v === undefined || v === null ? 0 : v; },
       __scope: clipFn(function (c, t) { var o = player.resolve(c, t); return o ? o.scope : c.scope; }),
       updateAfterEvent: function () {},
       toggleHighQuality: function () {},
@@ -1330,6 +1339,16 @@ var FlashPlayer = (function () {
       errors: player.errors,
       get root() { return player.root.as; },
       pause: function () { paused = true; },
+      // Start again from the first frame, as reloading the page would
+      restart: function () {
+        player.focusField(null);
+        player.hover = player.pressed = null;
+        player.drag = null;
+        player.canvas.style.cursor = "";
+        player.reset();
+        paused = false;
+        player.render();
+      },
       resume: function () { paused = false; },
       gotoFrame: function (n) { // n ticks from a fresh start, for comparisons
         paused = true;
@@ -1343,7 +1362,8 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"sketch09","version":4,"width":640.0,"height":272.0,"fps":120.0,"bg":"#ffffff","shapes":{"1":[{"d":"M0.0 2.5 L0.0 0.0 -2.5 0.0 M0.0 -2.5 L0.0 0.0 2.5 0.0","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"3":[{"d":"M100.0 100.05 L0.0 100.05 0.0 0.05 100.0 0.05 100.0 100.05 Z","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}]},"morphs":{},"bounds":{"1":[-2.5,-2.5,2.5,2.5],"3":[0.0,0.05,100.0,100.05]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"4":[[{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0]}]],"5":[[{"op":"script","src":"linecount += 1;\nduplicateMovieClip(\"../line\",\"newline\" + \"\" + linecount,linecount + 16384);\nsetProperty(\"../newline\" + \"\" + linecount,\"_X\", getProperty(\"../leader\",\"_X\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_Y\", getProperty(\"../leader\",\"_Y\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_xscale\", getProperty(\"../follower\",\"_X\") - getProperty(\"../leader\",\"_X\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_yscale\", getProperty(\"../follower\",\"_Y\") - getProperty(\"../leader\",\"_Y\"));\nif(linecount == 1500)\n{\n   linecount = 0;\n}"},{"op":"script","src":"speed = 20;\nleader_x = getProperty(\"../leader\",\"_X\");\nleader_y = getProperty(\"../leader\",\"_Y\");\nold_x = getProperty(\"../follower\",\"_X\");\nold_y = getProperty(\"../follower\",\"_Y\");\nnew_x = leader_x - old_x;\nnew_y = leader_y - old_y;\nstep_x = new_x / speed;\nstep_y = new_y / speed;\nsetProperty(\"../follower\",\"_X\", old_x + step_x);\nsetProperty(\"../follower\",\"_Y\", old_y + step_y);"}],[{"op":"script","src":"linecount += 1;\nduplicateMovieClip(\"../line\",\"newline\" + \"\" + linecount,linecount + 16384);\nsetProperty(\"../newline\" + \"\" + linecount,\"_X\", getProperty(\"../leader\",\"_X\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_Y\", getProperty(\"../leader\",\"_Y\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_xscale\", getProperty(\"../follower\",\"_X\") - getProperty(\"../leader\",\"_X\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_yscale\", getProperty(\"../follower\",\"_Y\") - getProperty(\"../leader\",\"_Y\"));\nif(linecount == 1500)\n{\n   linecount = 0;\n}"},{"op":"script","src":"speed = 20;\nleader_x = getProperty(\"../leader\",\"_X\");\nleader_y = getProperty(\"../leader\",\"_Y\");\nold_x = getProperty(\"../follower\",\"_X\");\nold_y = getProperty(\"../follower\",\"_Y\");\nnew_x = leader_x - old_x;\nnew_y = leader_y - old_y;\nstep_x = new_x / speed;\nstep_y = new_y / speed;\nsetProperty(\"../follower\",\"_X\", old_x + step_x);\nsetProperty(\"../follower\",\"_Y\", old_y + step_y);"}]]},"labels":{},"root":[[{"op":"script","src":"fscommand(\"showmenu\",\"false\");\nfscommand(\"allowscale\",\"false\");\nfscommand(\"fullscreen\",\"false\");\nsetProperty(\"line\",\"_visible\", 0);\nstartDrag(\"leader\",1);\nstop();"},{"op":"place","depth":1,"id":2,"m":[1,0,0,1,311.5,136.0],"name":"leader"},{"op":"place","depth":3,"id":2,"m":[1,0,0,1,328.5,136.0],"name":"follower"},{"op":"place","depth":5,"id":4,"m":[1,0,0,1,835.65,-131.25],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]},"name":"line"},{"op":"place","depth":7,"id":5,"m":[1,0,0,1,-7.15,-20.15]}]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"sketch09","version":4,"width":640.0,"height":272.0,"fps":120.0,"bg":"#ffffff","shapes":{"1":[{"d":"M0.0 2.5 L0.0 0.0 -2.5 0.0 M0.0 -2.5 L0.0 0.0 2.5 0.0","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"3":[{"d":"M100.0 100.05 L0.0 100.05 0.0 0.05 100.0 0.05 100.0 100.05 Z","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}]},"morphs":{},"bounds":{"1":[-2.5,-2.5,2.5,2.5],"3":[0.0,0.05,100.0,100.05]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"4":[[{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0]}]],"5":[[{"op":"script","src":"linecount += 1;\nduplicateMovieClip(\"../line\",\"newline\" + \"\" + linecount,linecount + 16384);\nsetProperty(\"../newline\" + \"\" + linecount,\"_X\", getProperty(\"../leader\",\"_X\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_Y\", getProperty(\"../leader\",\"_Y\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_xscale\", getProperty(\"../follower\",\"_X\") - getProperty(\"../leader\",\"_X\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_yscale\", getProperty(\"../follower\",\"_Y\") - getProperty(\"../leader\",\"_Y\"));\nif(linecount == 1500)\n{\n   linecount = 0;\n}"},{"op":"script","src":"speed = 20;\nleader_x = getProperty(\"../leader\",\"_X\");\nleader_y = getProperty(\"../leader\",\"_Y\");\nold_x = getProperty(\"../follower\",\"_X\");\nold_y = getProperty(\"../follower\",\"_Y\");\nnew_x = leader_x - old_x;\nnew_y = leader_y - old_y;\nstep_x = new_x / speed;\nstep_y = new_y / speed;\nsetProperty(\"../follower\",\"_X\", old_x + step_x);\nsetProperty(\"../follower\",\"_Y\", old_y + step_y);"}],[{"op":"script","src":"linecount += 1;\nduplicateMovieClip(\"../line\",\"newline\" + \"\" + linecount,linecount + 16384);\nsetProperty(\"../newline\" + \"\" + linecount,\"_X\", getProperty(\"../leader\",\"_X\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_Y\", getProperty(\"../leader\",\"_Y\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_xscale\", getProperty(\"../follower\",\"_X\") - getProperty(\"../leader\",\"_X\"));\nsetProperty(\"../newline\" + \"\" + linecount,\"_yscale\", getProperty(\"../follower\",\"_Y\") - getProperty(\"../leader\",\"_Y\"));\nif(linecount == 1500)\n{\n   linecount = 0;\n}"},{"op":"script","src":"speed = 20;\nleader_x = getProperty(\"../leader\",\"_X\");\nleader_y = getProperty(\"../leader\",\"_Y\");\nold_x = getProperty(\"../follower\",\"_X\");\nold_y = getProperty(\"../follower\",\"_Y\");\nnew_x = leader_x - old_x;\nnew_y = leader_y - old_y;\nstep_x = new_x / speed;\nstep_y = new_y / speed;\nsetProperty(\"../follower\",\"_X\", old_x + step_x);\nsetProperty(\"../follower\",\"_Y\", old_y + step_y);"}]]},"labels":{},"root":[[{"op":"script","src":"fscommand(\"showmenu\",\"false\");\nfscommand(\"allowscale\",\"false\");\nfscommand(\"fullscreen\",\"false\");\nsetProperty(\"line\",\"_visible\", 0);\nstartDrag(\"leader\",1);\nstop();"},{"op":"place","depth":1,"id":2,"m":[1,0,0,1,311.5,136.0],"name":"leader"},{"op":"place","depth":3,"id":2,"m":[1,0,0,1,328.5,136.0],"name":"follower"},{"op":"place","depth":5,"id":4,"m":[1,0,0,1,835.65,-131.25],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]},"name":"line"},{"op":"place","depth":7,"id":5,"m":[1,0,0,1,-7.15,-20.15]}]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[],"changes":[]});
+document.getElementById("restart").addEventListener("click", function () { window.flash.restart(); });
 </script>
 </body>
 </html>
