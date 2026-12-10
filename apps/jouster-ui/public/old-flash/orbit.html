@@ -32,6 +32,12 @@
   /* Inside a host page's iframe the host shows the title, so drop ours. */
   html.embedded, html.embedded body { background: transparent; overflow: hidden; }
   html.embedded header { display: none; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .restart { font: inherit; font-size: 0.9rem; padding: 6px 14px; border: 1px solid #c9d2dc; border-radius: 999px;
+    background: #fff; color: #2c3e50; cursor: pointer; }
+  .restart:hover { border-color: #667eea; color: #667eea; }
+  .restart:focus-visible { outline: 2px solid #667eea; outline-offset: 2px; }
+  .notes.changes { background: #eef2ff; border-color: #c7d2fe; }
   html.embedded main { padding-top: 0; }
   html.embedded .stage { margin-top: 0; }
 </style>
@@ -39,7 +45,8 @@
 <body>
 <main>
 <header><h1>orbit</h1><p>orbit/orbit.swf · 360×240 · 30 fps · 20 frames · Flash 6 · 2003-01-06</p></header>
-<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
+<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div>
+<button type="button" class="restart" id="restart" title="Start the movie again from its first frame">&#8635; Restart</button></div>
 
 <h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Button 4 · on(press)<small>DefineButton2_4/BUTTONCONDACTION on(press).as</small></h3><pre><code><span class="kw">on</span>(press){
    startDrag(<span class="string">&quot;&quot;</span>,<span class="number">0</span>);
@@ -1256,6 +1263,8 @@ var FlashPlayer = (function () {
         var i = player.frameIndex(owner, at < 0 ? s : s.slice(at + 1));
         (owner.frames[i] || []).forEach(function (op) { if (op.op === "script") player.run(owner, op.src); });
       }),
+      // Flash 5/6: an unset value is 0 in comparisons and arithmetic (the converter wraps operands)
+      __n: function (v) { return v === undefined || v === null ? 0 : v; },
       __scope: clipFn(function (c, t) { var o = player.resolve(c, t); return o ? o.scope : c.scope; }),
       updateAfterEvent: function () {},
       toggleHighQuality: function () {},
@@ -1325,6 +1334,16 @@ var FlashPlayer = (function () {
       errors: player.errors,
       get root() { return player.root.as; },
       pause: function () { paused = true; },
+      // Start again from the first frame, as reloading the page would
+      restart: function () {
+        player.focusField(null);
+        player.hover = player.pressed = null;
+        player.drag = null;
+        player.canvas.style.cursor = "";
+        player.reset();
+        paused = false;
+        player.render();
+      },
       resume: function () { paused = false; },
       gotoFrame: function (n) { // n ticks from a fresh start, for comparisons
         paused = true;
@@ -1338,7 +1357,8 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"orbit","version":6,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M1.75 -1.75 Q2.5 -1.0 2.5 0.0 2.5 1.0 1.75 1.75 1.0 2.5 0.0 2.5 -1.0 2.5 -1.75 1.75 -2.5 1.0 -2.5 0.0 -2.5 -1.0 -1.75 -1.75 -1.0 -2.5 0.0 -2.5 1.0 -2.5 1.75 -1.75","fill":"#dcb503","fillAlpha":0.2,"evenodd":true},{"d":"M1.75 -1.75 Q2.5 -1.0 2.5 0.0 2.5 1.0 1.75 1.75 1.0 2.5 0.0 2.5 -1.0 2.5 -1.75 1.75 -2.5 1.0 -2.5 0.0 -2.5 -1.0 -1.75 -1.75 -1.0 -2.5 0.0 -2.5 1.0 -2.5 1.75 -1.75 Z","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"3":[{"d":"M0.0 -10.0 Q4.1 -10.0 7.05 -7.05 9.95 -4.15 10.0 0.0 9.95 4.15 7.05 7.1 4.1 10.0 0.0 10.0 -4.15 10.0 -7.1 7.1 -10.05 4.15 -10.0 0.0 -10.05 -4.15 -7.1 -7.05 -4.15 -10.0 0.0 -10.0","fill":"#000000","fillAlpha":1.0,"evenodd":true}]},"morphs":{},"bounds":{"1":[-2.5,-2.5,2.5,2.5],"3":[-10.0,-10.0,10.0,10.0]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"5":[[{"op":"place","depth":1,"id":4,"m":[1,0,0,1,0.0,0.0]}]],"6":[[{"op":"place","depth":3,"id":2,"m":[1,0,0,1,0.0,0.0],"name":"planet1"},{"op":"place","depth":1,"id":5,"m":[1,0,0,1,0.0,0.0],"name":"centerObject"}]]},"labels":{"root":{"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX":0}},"root":[[{"op":"script","src":"play();"},{"op":"place","depth":1,"id":6,"m":[1,0,0,1,180.0,120.0],"events":{"enterFrame":"i = 1;\n   while(i <= numPlanets)\n   {\n      path = this[\"planet\" + i];\n      path.angleRadian = path.angle / 57.29577951308232;\n      path.xFinal = path.radius * Math.cos(path.angleRadian) + centerObject._x;\n      path.yFinal = path.radius * Math.sin(path.angleRadian) + centerObject._y;\n      path.xVel = path.xVel * path.f + (path.xFinal - path._x) * path.r;\n      path.yVel = path.yVel * path.f + (path.yFinal - path._y) * path.r;\n      path._x += path.xVel;\n      path._y += path.yVel;\n      path.angle += path.angleInc;\n      i = Number(i) + 1;\n   }","load":"numPlanets = 10;\n   i = 2;\n   while(i <= numPlanets)\n   {\n      planet1.duplicateMovieClip(\"planet\" + i,i);\n      i = Number(i) + 1;\n   }\n   i = 1;\n   while(i <= numPlanets)\n   {\n      path = this[\"planet\" + i];\n      path.radius = random(50) + 1;\n      path.angleInc = random(10) + 1;\n      path.angle = 180;\n      path.r = 0.25;\n      path.f = 0.5;\n      i = Number(i) + 1;\n   }"}}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[{"op":"script","src":"stop();"}]],"bitmaps":{},"texts":{},"buttons":{"4":{"records":[{"id":1,"depth":1,"states":["up","over","down"],"m":[4.0,0,0,4.0,0.0,0.0]},{"id":3,"depth":1,"states":["hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{"press":"startDrag(\"\",0);","release":"stopDrag();","releaseOutside":"stopDrag();"},"menu":false}},"fonts":{},"warnings":[]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"orbit","version":6,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M1.75 -1.75 Q2.5 -1.0 2.5 0.0 2.5 1.0 1.75 1.75 1.0 2.5 0.0 2.5 -1.0 2.5 -1.75 1.75 -2.5 1.0 -2.5 0.0 -2.5 -1.0 -1.75 -1.75 -1.0 -2.5 0.0 -2.5 1.0 -2.5 1.75 -1.75","fill":"#dcb503","fillAlpha":0.2,"evenodd":true},{"d":"M1.75 -1.75 Q2.5 -1.0 2.5 0.0 2.5 1.0 1.75 1.75 1.0 2.5 0.0 2.5 -1.0 2.5 -1.75 1.75 -2.5 1.0 -2.5 0.0 -2.5 -1.0 -1.75 -1.75 -1.0 -2.5 0.0 -2.5 1.0 -2.5 1.75 -1.75 Z","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"3":[{"d":"M0.0 -10.0 Q4.1 -10.0 7.05 -7.05 9.95 -4.15 10.0 0.0 9.95 4.15 7.05 7.1 4.1 10.0 0.0 10.0 -4.15 10.0 -7.1 7.1 -10.05 4.15 -10.0 0.0 -10.05 -4.15 -7.1 -7.05 -4.15 -10.0 0.0 -10.0","fill":"#000000","fillAlpha":1.0,"evenodd":true}]},"morphs":{},"bounds":{"1":[-2.5,-2.5,2.5,2.5],"3":[-10.0,-10.0,10.0,10.0]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"5":[[{"op":"place","depth":1,"id":4,"m":[1,0,0,1,0.0,0.0]}]],"6":[[{"op":"place","depth":3,"id":2,"m":[1,0,0,1,0.0,0.0],"name":"planet1"},{"op":"place","depth":1,"id":5,"m":[1,0,0,1,0.0,0.0],"name":"centerObject"}]]},"labels":{"root":{"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX":0}},"root":[[{"op":"script","src":"play();"},{"op":"place","depth":1,"id":6,"m":[1,0,0,1,180.0,120.0],"events":{"enterFrame":"i = 1;\n   while(__n(i) <= __n(numPlanets))\n   {\n      path = this[\"planet\" + i];\n      path.angleRadian = __n(path.angle) / 57.29577951308232;\n      path.xFinal = __n(path.radius) * Math.cos(path.angleRadian) + centerObject._x;\n      path.yFinal = __n(path.radius) * Math.sin(path.angleRadian) + centerObject._y;\n      path.xVel = __n(path.xVel) * __n(path.f) + (__n(path.xFinal) - __n(path._x)) * __n(path.r);\n      path.yVel = __n(path.yVel) * __n(path.f) + (__n(path.yFinal) - __n(path._y)) * __n(path.r);\n      path._x += path.xVel;\n      path._y += path.yVel;\n      path.angle += path.angleInc;\n      i = Number(i) + 1;\n   }","load":"numPlanets = 10;\n   i = 2;\n   while(__n(i) <= __n(numPlanets))\n   {\n      planet1.duplicateMovieClip(\"planet\" + i,i);\n      i = Number(i) + 1;\n   }\n   i = 1;\n   while(__n(i) <= __n(numPlanets))\n   {\n      path = this[\"planet\" + i];\n      path.radius = random(50) + 1;\n      path.angleInc = random(10) + 1;\n      path.angle = 180;\n      path.r = 0.25;\n      path.f = 0.5;\n      i = Number(i) + 1;\n   }"}}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[{"op":"script","src":"stop();"}]],"bitmaps":{},"texts":{},"buttons":{"4":{"records":[{"id":1,"depth":1,"states":["up","over","down"],"m":[4.0,0,0,4.0,0.0,0.0]},{"id":3,"depth":1,"states":["hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{"press":"startDrag(\"\",0);","release":"stopDrag();","releaseOutside":"stopDrag();"},"menu":false}},"fonts":{},"warnings":[],"changes":[]});
+document.getElementById("restart").addEventListener("click", function () { window.flash.restart(); });
 </script>
 </body>
 </html>

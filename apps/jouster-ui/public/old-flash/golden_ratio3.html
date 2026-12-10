@@ -32,6 +32,12 @@
   /* Inside a host page's iframe the host shows the title, so drop ours. */
   html.embedded, html.embedded body { background: transparent; overflow: hidden; }
   html.embedded header { display: none; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .restart { font: inherit; font-size: 0.9rem; padding: 6px 14px; border: 1px solid #c9d2dc; border-radius: 999px;
+    background: #fff; color: #2c3e50; cursor: pointer; }
+  .restart:hover { border-color: #667eea; color: #667eea; }
+  .restart:focus-visible { outline: 2px solid #667eea; outline-offset: 2px; }
+  .notes.changes { background: #eef2ff; border-color: #c7d2fe; }
   html.embedded main { padding-top: 0; }
   html.embedded .stage { margin-top: 0; }
 </style>
@@ -39,7 +45,8 @@
 <body>
 <main>
 <header><h1>golden_ratio3</h1><p>goldenRatio/golden_ratio3.swf · 600×600 · 32 fps · 1 frame · Flash 5 · 2002-01-17</p></header>
-<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
+<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div>
+<button type="button" class="restart" id="restart" title="Start the movie again from its first frame">&#8635; Restart</button></div>
 
 <h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Main timeline · frame 1 · instance of clip 5 at depth 5 · onClipEvent(enterFrame)<small>frame_1/PlaceObject2_5_5/CLIPACTIONRECORD onClipEvent(enterFrame).as</small></h3><pre><code><span class="kw">onClipEvent</span>(enterFrame){
    angle += <span class="number">137.5</span>;
@@ -1231,6 +1238,8 @@ var FlashPlayer = (function () {
         var i = player.frameIndex(owner, at < 0 ? s : s.slice(at + 1));
         (owner.frames[i] || []).forEach(function (op) { if (op.op === "script") player.run(owner, op.src); });
       }),
+      // Flash 5/6: an unset value is 0 in comparisons and arithmetic (the converter wraps operands)
+      __n: function (v) { return v === undefined || v === null ? 0 : v; },
       __scope: clipFn(function (c, t) { var o = player.resolve(c, t); return o ? o.scope : c.scope; }),
       updateAfterEvent: function () {},
       toggleHighQuality: function () {},
@@ -1300,6 +1309,16 @@ var FlashPlayer = (function () {
       errors: player.errors,
       get root() { return player.root.as; },
       pause: function () { paused = true; },
+      // Start again from the first frame, as reloading the page would
+      restart: function () {
+        player.focusField(null);
+        player.hover = player.pressed = null;
+        player.drag = null;
+        player.canvas.style.cursor = "";
+        player.reset();
+        paused = false;
+        player.render();
+      },
       resume: function () { paused = false; },
       gotoFrame: function (n) { // n ticks from a fresh start, for comparisons
         paused = true;
@@ -1313,7 +1332,8 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"golden_ratio3","version":5,"width":600.0,"height":600.0,"fps":32.0,"bg":"#ffffff","shapes":{"1":[{"d":"M1.0 0.0 L0.65 -0.65 Q0.35 -1.0 0.0 -1.0 L-0.65 -0.65 -1.0 0.0 Q-1.0 0.75 -0.35 1.35 0.25 1.95 0.95 2.0 2.15 2.0 3.05 1.05 3.95 0.2 4.0 -0.9 3.95 -2.85 2.35 -4.35 0.9 -5.9 -0.9 -5.95 -4.05 -5.9 -6.4 -3.35 -8.85 -1.05 -9.0 1.85 L-8.95 2.9 Q-8.7 7.6 -5.15 11.2 -1.4 14.9 4.0 15.0 12.6 15.0 18.8 8.8 25.0 2.6 25.0 -6.0 24.95 -20.1 15.0 -30.05 5.05 -40.0 -9.0 -40.0 L-9.05 -40.0 Q-31.8 -39.95 -47.9 -23.85 -64.0 -7.8 -63.95 15.0 -64.0 51.9 -37.95 77.95 -11.95 103.95 24.95 104.0 L25.05 104.0 Q84.65 103.95 126.8 61.85 168.95 19.7 168.95 -39.95 168.95 -136.6 100.75 -204.8 32.5 -273.0 -64.1 -273.0","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"3":[{"d":"M1.0 -0.05 L0.65 0.65 0.0 0.95 -0.65 0.6 -1.0 -0.05 Q-1.0 -0.8 -0.35 -1.4 0.25 -2.0 0.95 -2.05 2.15 -2.05 3.05 -1.1 3.95 -0.25 4.0 0.85 3.95 2.8 2.35 4.3 0.9 5.85 -0.9 5.95 -4.05 5.85 -6.4 3.35 -8.85 1.0 -9.0 -1.85 L-8.95 -2.9 Q-8.7 -7.65 -5.15 -11.2 -1.4 -14.95 4.0 -15.05 12.6 -15.05 18.8 -8.85 25.0 -2.65 25.0 5.95 24.95 20.05 15.0 30.0 5.05 39.95 -9.0 39.95 L-9.05 39.95 Q-31.8 39.9 -47.9 23.85 -64.0 7.75 -63.95 -15.05 -64.0 -51.95 -37.95 -77.95 -11.95 -104.0 24.95 -104.0 L25.05 -104.0 Q84.65 -104.0 126.8 -61.9 168.95 -19.75 168.95 39.95 168.95 136.55 100.75 204.75 32.5 272.95 -64.1 272.95","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}]},"morphs":{},"bounds":{"1":[-64.1,-273.0,168.95,104.0],"3":[-64.1,-104.0,168.95,272.95]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"4":[[{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0]}]],"5":[[]]},"labels":{},"root":[[{"op":"place","depth":1,"id":2,"m":[1,0,0,1,300.0,300.0],"name":"goldenSpiral_2"},{"op":"place","depth":3,"id":4,"m":[1,0,0,1,300.0,300.0],"name":"goldenSpiral"},{"op":"place","depth":5,"id":5,"m":[1,0,0,1,669.8,242.85],"events":{"enterFrame":"angle = Number(angle) + 137.5;\n   duplicateMovieClip(_parent.goldenSpiral,\"goldenSpiral\" + count,16384 + count);\n   _parent[\"goldenSpiral\" + count]._rotation = angle;\n   count = Number(count) + 1;\n   angle2 = Number(angle2) + 137.5;\n   duplicateMovieClip(_parent.goldenSpiral_2,\"goldenSpiral_2\" + count,16384 + count);\n   _parent[\"goldenSpiral_2\" + count]._rotation = angle2;\n   count = Number(count) + 1;","load":"angle = 0;\n   count = 1;\n   angle2 = 0;"}}]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"golden_ratio3","version":5,"width":600.0,"height":600.0,"fps":32.0,"bg":"#ffffff","shapes":{"1":[{"d":"M1.0 0.0 L0.65 -0.65 Q0.35 -1.0 0.0 -1.0 L-0.65 -0.65 -1.0 0.0 Q-1.0 0.75 -0.35 1.35 0.25 1.95 0.95 2.0 2.15 2.0 3.05 1.05 3.95 0.2 4.0 -0.9 3.95 -2.85 2.35 -4.35 0.9 -5.9 -0.9 -5.95 -4.05 -5.9 -6.4 -3.35 -8.85 -1.05 -9.0 1.85 L-8.95 2.9 Q-8.7 7.6 -5.15 11.2 -1.4 14.9 4.0 15.0 12.6 15.0 18.8 8.8 25.0 2.6 25.0 -6.0 24.95 -20.1 15.0 -30.05 5.05 -40.0 -9.0 -40.0 L-9.05 -40.0 Q-31.8 -39.95 -47.9 -23.85 -64.0 -7.8 -63.95 15.0 -64.0 51.9 -37.95 77.95 -11.95 103.95 24.95 104.0 L25.05 104.0 Q84.65 103.95 126.8 61.85 168.95 19.7 168.95 -39.95 168.95 -136.6 100.75 -204.8 32.5 -273.0 -64.1 -273.0","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"3":[{"d":"M1.0 -0.05 L0.65 0.65 0.0 0.95 -0.65 0.6 -1.0 -0.05 Q-1.0 -0.8 -0.35 -1.4 0.25 -2.0 0.95 -2.05 2.15 -2.05 3.05 -1.1 3.95 -0.25 4.0 0.85 3.95 2.8 2.35 4.3 0.9 5.85 -0.9 5.95 -4.05 5.85 -6.4 3.35 -8.85 1.0 -9.0 -1.85 L-8.95 -2.9 Q-8.7 -7.65 -5.15 -11.2 -1.4 -14.95 4.0 -15.05 12.6 -15.05 18.8 -8.85 25.0 -2.65 25.0 5.95 24.95 20.05 15.0 30.0 5.05 39.95 -9.0 39.95 L-9.05 39.95 Q-31.8 39.9 -47.9 23.85 -64.0 7.75 -63.95 -15.05 -64.0 -51.95 -37.95 -77.95 -11.95 -104.0 24.95 -104.0 L25.05 -104.0 Q84.65 -104.0 126.8 -61.9 168.95 -19.75 168.95 39.95 168.95 136.55 100.75 204.75 32.5 272.95 -64.1 272.95","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}]},"morphs":{},"bounds":{"1":[-64.1,-273.0,168.95,104.0],"3":[-64.1,-104.0,168.95,272.95]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"4":[[{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0]}]],"5":[[]]},"labels":{},"root":[[{"op":"place","depth":1,"id":2,"m":[1,0,0,1,300.0,300.0],"name":"goldenSpiral_2"},{"op":"place","depth":3,"id":4,"m":[1,0,0,1,300.0,300.0],"name":"goldenSpiral"},{"op":"place","depth":5,"id":5,"m":[1,0,0,1,669.8,242.85],"events":{"enterFrame":"angle = Number(angle) + 137.5;\n   duplicateMovieClip(_parent.goldenSpiral,\"goldenSpiral\" + count,16384 + count);\n   _parent[\"goldenSpiral\" + count]._rotation = angle;\n   count = Number(count) + 1;\n   angle2 = Number(angle2) + 137.5;\n   duplicateMovieClip(_parent.goldenSpiral_2,\"goldenSpiral_2\" + count,16384 + count);\n   _parent[\"goldenSpiral_2\" + count]._rotation = angle2;\n   count = Number(count) + 1;","load":"angle = 0;\n   count = 1;\n   angle2 = 0;"}}]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[],"changes":[]});
+document.getElementById("restart").addEventListener("click", function () { window.flash.restart(); });
 </script>
 </body>
 </html>

@@ -32,6 +32,12 @@
   /* Inside a host page's iframe the host shows the title, so drop ours. */
   html.embedded, html.embedded body { background: transparent; overflow: hidden; }
   html.embedded header { display: none; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .restart { font: inherit; font-size: 0.9rem; padding: 6px 14px; border: 1px solid #c9d2dc; border-radius: 999px;
+    background: #fff; color: #2c3e50; cursor: pointer; }
+  .restart:hover { border-color: #667eea; color: #667eea; }
+  .restart:focus-visible { outline: 2px solid #667eea; outline-offset: 2px; }
+  .notes.changes { background: #eef2ff; border-color: #c7d2fe; }
   html.embedded main { padding-top: 0; }
   html.embedded .stage { margin-top: 0; }
 </style>
@@ -39,7 +45,8 @@
 <body>
 <main>
 <header><h1>3points-drawbetween</h1><p>3points-drawbetween.swf · 360×240 · 30 fps · 1 frame · Flash 6 · 2002-10-18</p></header>
-<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
+<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div>
+<button type="button" class="restart" id="restart" title="Start the movie again from its first frame">&#8635; Restart</button></div>
 
 <h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Main timeline · frame 1<small>frame_1/DoAction.as</small></h3><pre><code>startDrag(<span class="string">&quot;point03&quot;</span>,<span class="number">1</span>);
 line.<span class="prop">_visible</span> = <span class="number">0</span>;</code></pre></section><section class="script"><h3>Main timeline · frame 1 · instance of clip 1 at depth 13 · onClipEvent(enterFrame)<small>frame_1/PlaceObject2_1_13/CLIPACTIONRECORD onClipEvent(enterFrame).as</small></h3><pre><code><span class="kw">onClipEvent</span>(enterFrame){
@@ -1255,6 +1262,8 @@ var FlashPlayer = (function () {
         var i = player.frameIndex(owner, at < 0 ? s : s.slice(at + 1));
         (owner.frames[i] || []).forEach(function (op) { if (op.op === "script") player.run(owner, op.src); });
       }),
+      // Flash 5/6: an unset value is 0 in comparisons and arithmetic (the converter wraps operands)
+      __n: function (v) { return v === undefined || v === null ? 0 : v; },
       __scope: clipFn(function (c, t) { var o = player.resolve(c, t); return o ? o.scope : c.scope; }),
       updateAfterEvent: function () {},
       toggleHighQuality: function () {},
@@ -1324,6 +1333,16 @@ var FlashPlayer = (function () {
       errors: player.errors,
       get root() { return player.root.as; },
       pause: function () { paused = true; },
+      // Start again from the first frame, as reloading the page would
+      restart: function () {
+        player.focusField(null);
+        player.hover = player.pressed = null;
+        player.drag = null;
+        player.canvas.style.cursor = "";
+        player.reset();
+        paused = false;
+        player.render();
+      },
       resume: function () { paused = false; },
       gotoFrame: function (n) { // n ticks from a fresh start, for comparisons
         paused = true;
@@ -1337,7 +1356,8 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"3points-drawbetween","version":6,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"2":[{"d":"M0.0 0.0 L100.0 100.0","stroke":"#dc9203","strokeAlpha":0.3019608,"width":1.0,"cap":"round","join":"round","hairline":true}],"4":[{"d":"M2.5 -2.5 L2.5 2.5 -2.5 2.5 -2.5 -2.5 2.5 -2.5","fill":"#ffff00","fillAlpha":0.0,"evenodd":true}]},"morphs":{},"bounds":{"2":[0.0,0.0,100.0,100.0],"4":[-2.5,-2.5,2.5,2.5]},"sprites":{"1":[[]],"3":[[{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.0,0.0]}]],"5":[[{"op":"place","depth":1,"id":4,"m":[1,0,0,1,0.0,0.0]}]]},"labels":{},"root":[[{"op":"script","src":"startDrag(\"point03\",1);\nline._visible = 0;"},{"op":"place","depth":13,"id":1,"m":[1,0,0,1,-7.5,-7.5],"events":{"enterFrame":"linecount = 0;\n   point03_x = point03._x;\n   point03_y = point03._y;\n   diffmover01_x = _parent.mover01._x - _parent.mover02._x;\n   diffmover01_y = _parent.mover01._y - _parent.mover02._y;\n   diffmover02_x = _parent.point03._x - _parent.mover02._x;\n   diffmover02_y = _parent.point03._y - _parent.mover02._y;\n   while(linecount < howmanylines + 1)\n   {\n      oldmover01_x = _parent.mover01._x;\n      oldmover01_y = _parent.mover01._y;\n      oldmover02_x = _parent.mover02._x;\n      oldmover02_y = _parent.mover02._y;\n      stepmover01_x = diffmover01_x / howmanylines;\n      stepmover01_y = diffmover01_y / howmanylines;\n      stepmover02_x = diffmover02_x / howmanylines;\n      stepmover02_y = diffmover02_y / howmanylines;\n      duplicateMovieClip(\"_parent.line\",\"newline\" + linecount,16384 + linecount);\n      setProperty(\"_parent.newline\" + linecount,\"_X\", _parent.mover02._x);\n      setProperty(\"_parent.newline\" + linecount,\"_Y\", _parent.mover02._y);\n      setProperty(\"_parent.newline\" + linecount,\"_xscale\", _parent.mover01._x - _parent.mover02._x);\n      setProperty(\"_parent.newline\" + linecount,\"_yscale\", _parent.mover01._y - _parent.mover02._y);\n      setProperty(\"_parent.mover01\",\"_X\", oldmover01_x - stepmover01_x);\n      setProperty(\"_parent.mover01\",\"_Y\", oldmover01_y - stepmover01_y);\n      setProperty(\"_parent.mover02\",\"_X\", oldmover02_x + stepmover02_x);\n      setProperty(\"_parent.mover02\",\"_Y\", oldmover02_y + stepmover02_y);\n      linecount = Number(linecount) + 1;\n   }\n   setProperty(\"_parent.mover01\",\"_X\", _parent.point01._x);\n   setProperty(\"_parent.mover01\",\"_Y\", _parent.point01._y);\n   setProperty(\"_parent.mover02\",\"_X\", _parent.point02._x);\n   setProperty(\"_parent.mover02\",\"_Y\", _parent.point02._y);","load":"howmanylines = 20;\n   point03 = \"_parent.point03\";"}},{"op":"place","depth":11,"id":3,"m":[1,0,0,1,-156.9,276.95],"name":"line"},{"op":"place","depth":9,"id":5,"m":[1,0,0,1,9.0,233.0],"name":"mover02"},{"op":"place","depth":7,"id":5,"m":[1,0,0,1,353.0,233.0],"name":"mover01"},{"op":"place","depth":5,"id":5,"m":[1,0,0,1,169.05,42.0],"name":"point03"},{"op":"place","depth":3,"id":5,"m":[1,0,0,1,9.0,233.0],"name":"point02"},{"op":"place","depth":1,"id":5,"m":[1,0,0,1,353.0,233.0],"name":"point01"}]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"3points-drawbetween","version":6,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"2":[{"d":"M0.0 0.0 L100.0 100.0","stroke":"#dc9203","strokeAlpha":0.3019608,"width":1.0,"cap":"round","join":"round","hairline":true}],"4":[{"d":"M2.5 -2.5 L2.5 2.5 -2.5 2.5 -2.5 -2.5 2.5 -2.5","fill":"#ffff00","fillAlpha":0.0,"evenodd":true}]},"morphs":{},"bounds":{"2":[0.0,0.0,100.0,100.0],"4":[-2.5,-2.5,2.5,2.5]},"sprites":{"1":[[]],"3":[[{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.0,0.0]}]],"5":[[{"op":"place","depth":1,"id":4,"m":[1,0,0,1,0.0,0.0]}]]},"labels":{},"root":[[{"op":"script","src":"startDrag(\"point03\",1);\nline._visible = 0;"},{"op":"place","depth":13,"id":1,"m":[1,0,0,1,-7.5,-7.5],"events":{"enterFrame":"linecount = 0;\n   point03_x = point03._x;\n   point03_y = point03._y;\n   diffmover01_x = __n(_parent.mover01._x) - __n(_parent.mover02._x);\n   diffmover01_y = __n(_parent.mover01._y) - __n(_parent.mover02._y);\n   diffmover02_x = __n(_parent.point03._x) - __n(_parent.mover02._x);\n   diffmover02_y = __n(_parent.point03._y) - __n(_parent.mover02._y);\n   while(__n(linecount) < __n(howmanylines) + 1)\n   {\n      oldmover01_x = _parent.mover01._x;\n      oldmover01_y = _parent.mover01._y;\n      oldmover02_x = _parent.mover02._x;\n      oldmover02_y = _parent.mover02._y;\n      stepmover01_x = __n(diffmover01_x) / __n(howmanylines);\n      stepmover01_y = __n(diffmover01_y) / __n(howmanylines);\n      stepmover02_x = __n(diffmover02_x) / __n(howmanylines);\n      stepmover02_y = __n(diffmover02_y) / __n(howmanylines);\n      duplicateMovieClip(\"_parent.line\",\"newline\" + linecount,16384 + linecount);\n      setProperty(\"_parent.newline\" + linecount,\"_X\", _parent.mover02._x);\n      setProperty(\"_parent.newline\" + linecount,\"_Y\", _parent.mover02._y);\n      setProperty(\"_parent.newline\" + linecount,\"_xscale\", __n(_parent.mover01._x) - __n(_parent.mover02._x));\n      setProperty(\"_parent.newline\" + linecount,\"_yscale\", __n(_parent.mover01._y) - __n(_parent.mover02._y));\n      setProperty(\"_parent.mover01\",\"_X\", __n(oldmover01_x) - __n(stepmover01_x));\n      setProperty(\"_parent.mover01\",\"_Y\", __n(oldmover01_y) - __n(stepmover01_y));\n      setProperty(\"_parent.mover02\",\"_X\", oldmover02_x + stepmover02_x);\n      setProperty(\"_parent.mover02\",\"_Y\", oldmover02_y + stepmover02_y);\n      linecount = Number(linecount) + 1;\n   }\n   setProperty(\"_parent.mover01\",\"_X\", _parent.point01._x);\n   setProperty(\"_parent.mover01\",\"_Y\", _parent.point01._y);\n   setProperty(\"_parent.mover02\",\"_X\", _parent.point02._x);\n   setProperty(\"_parent.mover02\",\"_Y\", _parent.point02._y);","load":"howmanylines = 20;\n   point03 = \"_parent.point03\";"}},{"op":"place","depth":11,"id":3,"m":[1,0,0,1,-156.9,276.95],"name":"line"},{"op":"place","depth":9,"id":5,"m":[1,0,0,1,9.0,233.0],"name":"mover02"},{"op":"place","depth":7,"id":5,"m":[1,0,0,1,353.0,233.0],"name":"mover01"},{"op":"place","depth":5,"id":5,"m":[1,0,0,1,169.05,42.0],"name":"point03"},{"op":"place","depth":3,"id":5,"m":[1,0,0,1,9.0,233.0],"name":"point02"},{"op":"place","depth":1,"id":5,"m":[1,0,0,1,353.0,233.0],"name":"point01"}]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[],"changes":[]});
+document.getElementById("restart").addEventListener("click", function () { window.flash.restart(); });
 </script>
 </body>
 </html>
