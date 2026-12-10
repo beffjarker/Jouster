@@ -40,7 +40,7 @@
 <main>
 <header><h1>dna_trailer</h1><p>3D_dna-Staffan_-4808/dna_trailer.swf · 220×220 · 30 fps · 1 frame · Flash 5 · 2001-02-27</p></header>
 <div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
-<div class="notes"><strong>Not fully converted yet.</strong> This movie uses Flash features the canvas player does not support yet:<ul><li>character type not rendered yet: DefineButton2Tag</li><li>character type not rendered yet: DefineTextTag</li></ul></div>
+
 <h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Button 8 · on(release)<small>DefineButton2_8/BUTTONCONDACTION on(release).as</small></h3><pre><code><span class="kw">on</span>(release){
    play = <span class="number">1</span>;
 }</code></pre></section><section class="script"><h3>Button 10 · on(release)<small>DefineButton2_10/BUTTONCONDACTION on(release).as</small></h3><pre><code><span class="kw">on</span>(release){
@@ -236,6 +236,11 @@ var FlashPlayer = (function () {
     this.shape = key && player.scene.shapes[key] || null;
     this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
     this.ratio = 0;                    // shape tween position, 0..65535
+    this.field = key && player.scene.texts && player.scene.texts[key] || null;   // text field
+    this.button = key && player.scene.buttons && player.scene.buttons[key] || null;
+    this.buttonState = "up";
+    this.parts = null;                 // a button's characters: [{rec, clip}]
+    this.clipDepth = 0;                // > 0: this is a mask over depths up to clipDepth
     this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
     this.frame = -1;                   // 0-based current frame
     this.playing = true;
@@ -292,6 +297,21 @@ var FlashPlayer = (function () {
 
   Clip.prototype.enterFirstFrame = function () {
     if (this.frames) this.gotoFrame(0, true);
+    if (this.button && !this.parts) {
+      var self = this;
+      this.parts = this.button.records.slice().sort(function (a, b) { return a.depth - b.depth; })
+        .map(function (rec) {
+          var c = new Clip(self.player, rec.id, self);
+          c.depth = rec.depth; c.m = rec.m; c.cx = rec.cx || null; c.name = "";
+          if (c.frames) c.gotoFrame(0, true);
+          return { rec: rec, clip: c };
+        });
+    }
+    if (this.field && this.field.var && this.field.text) {
+      // a field shows its initial text by setting its variable, if that is unset
+      var v = this.player.fieldVar(this);
+      if (v && v.owner.vars[v.name] === undefined) v.owner.vars[v.name] = this.field.text;
+    }
     this.player.queue.push({ clip: this, event: "load" });
   };
 
@@ -331,6 +351,7 @@ var FlashPlayer = (function () {
           if (op.m) c.m = op.m;
           if (op.cx) c.cx = op.cx;
           if (op.ratio !== undefined) c.ratio = op.ratio;
+          if (op.clipDepth) c.clipDepth = op.clipDepth;
           this.addChild(c);
           continue;
         }
@@ -631,6 +652,26 @@ var FlashPlayer = (function () {
     var gks = this.globalKeys, ci = this.ci;
     Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
     this.compiled = new Map();
+    this.images = {};
+    Object.keys(scene.bitmaps || {}).forEach(function (id) {
+      var img = new Image();
+      img.src = scene.bitmaps[id];
+      this.images[id] = img;
+    }, this);
+    this.fontFamily = {};
+    Object.keys(scene.fonts || {}).forEach(function (id) {
+      var f = scene.fonts[id], family = "swf-font-" + scene.name + "-" + id;
+      this.fontFamily[id] = (f.woff ? '"' + family + '", ' : "") + (f.name ? '"' + f.name + '", ' : "") + "sans-serif";
+      if (f.woff && window.FontFace && document.fonts) {
+        new FontFace(family, "url(data:font/woff;base64," + f.woff + ")").load()
+          .then(function (face) { document.fonts.add(face); })
+          .catch(function () { /* falls back to the font's name, then sans-serif */ });
+      }
+    }, this);
+    this.focus = null;            // input text field being typed into
+    this.hover = null;            // button under the mouse
+    this.pressed = null;          // button the mouse went down on
+    this.buttonFns = {};
     this.errors = [];             // script errors, for checking a conversion
     this.start = performance.now();
     var dpr = window.devicePixelRatio || 1;
@@ -796,7 +837,7 @@ var FlashPlayer = (function () {
     var box = null, self = this;
     (function walk(c) {
       var wm = c.worldMatrix();
-      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      var b = c.shape || c.morph || c.field ? self.scene.bounds[String(c.id)] : null;
       if (b) {
         [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
           var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
@@ -807,6 +848,9 @@ var FlashPlayer = (function () {
             box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
           }
         });
+      }
+      if (c.parts) {  // a button measures as its current state
+        c.parts.forEach(function (part) { if (part.rec.states.indexOf(c.buttonState) >= 0) walk(part.clip); });
       }
       c.list.forEach(walk);
     })(clip);
@@ -821,19 +865,75 @@ var FlashPlayer = (function () {
   };
 
   Player.prototype.drawClip = function (clip, cx) {
-    var ctx = this.ctx, self = this;
+    var ctx = this.ctx, self = this, maskUntil = 0;
     if (clip.drawing) this.drawCommands(clip.drawing, cx);
     var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
     depths.forEach(function (depth) {
-      var c = clip.list.get(depth), m = c.m;
-      if (!c.visible) return;
-      var ccx = concatCx(c.cx, cx);
-      ctx.save();
-      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      if (c.shape) self.drawShape(c.id, c.shape, ccx);
-      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
-      self.drawClip(c, ccx);
-      ctx.restore();
+      var c = clip.list.get(depth);
+      if (maskUntil && depth > maskUntil) { ctx.restore(); maskUntil = 0; }
+      if (c.clipDepth) {
+        // a mask: not drawn itself; the depths above it, up to clipDepth, show only inside it
+        if (maskUntil) ctx.restore();
+        var outline = new Path2D();
+        self.addOutline(c, ctx.getTransform().multiply(new DOMMatrix(c.m)), outline);
+        ctx.save();
+        self.applyClip(outline);
+        maskUntil = c.clipDepth;
+        return;
+      }
+      self.drawChild(c, cx);
+    });
+    if (maskUntil) ctx.restore();
+  };
+
+  // Clip to a device-space outline while keeping the current transform.
+  Player.prototype.applyClip = function (outline) {
+    var ctx = this.ctx, t = ctx.getTransform();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clip(outline);
+    ctx.setTransform(t);
+  };
+
+  Player.prototype.drawChild = function (c, cx) {
+    if (!c.visible) return;
+    var ctx = this.ctx, m = c.m, self = this;
+    var ccx = concatCx(c.cx, cx);
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (c.shape) this.drawShape(c.id, c.shape, ccx);
+    else if (c.morph) this.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+    else if (c.field) this.drawField(c, ccx);
+    else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(c.buttonState) >= 0) self.drawChild(part.clip, ccx);
+      });
+    }
+    this.drawClip(c, ccx);
+    ctx.restore();
+  };
+
+  // Everything a clip draws, as one device-space outline (for masks and buttons' hit areas).
+  Player.prototype.addOutline = function (c, matrix, out, state) {
+    var self = this;
+    if (c.shape) {
+      c.shape.forEach(function (p, i) {
+        out.addPath(self.path(c.id, i, p.d), p.m ? matrix.multiply(new DOMMatrix(p.m)) : matrix);
+      });
+    } else if (c.morph) {
+      c.morph.forEach(function (p, i) { out.addPath(new Path2D(self.morphD(c.id, i, p, c.ratio / 65535)), matrix); });
+    } else if (c.field) {
+      var b = self.scene.bounds[String(c.id)], r = new Path2D();
+      r.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      out.addPath(r, matrix);
+    } else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(state || c.buttonState) >= 0) {
+          self.addOutline(part.clip, matrix.multiply(new DOMMatrix(part.clip.m)), out);
+        }
+      });
+    }
+    c.list.forEach(function (k) {
+      if (k.visible && !k.clipDepth) self.addOutline(k, matrix.multiply(new DOMMatrix(k.m)), out);
     });
   };
 
@@ -843,17 +943,22 @@ var FlashPlayer = (function () {
 
   // A shape tween: both outlines have the same commands, so blend their numbers.
   var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.morphD = function (id, i, p, t) {
+    var k = "m" + id + ":" + i;
+    var ends = this.paths[k] || (this.paths[k] = {
+      parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+    });
+    var d = ends.parts[0];
+    for (var j = 0; j < ends.a.length; j++) {
+      var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+      d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+    }
+    return d;
+  };
+
   Player.prototype.drawMorph = function (id, morph, t, cx) {
     for (var i = 0; i < morph.length; i++) {
-      var p = morph[i], k = "m" + id + ":" + i;
-      var ends = this.paths[k] || (this.paths[k] = {
-        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
-      });
-      var d = ends.parts[0];
-      for (var j = 0; j < ends.a.length; j++) {
-        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
-        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
-      }
+      var p = morph[i], d = this.morphD(id, i, p, t);
       var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
       var mixRgb = function (v) {
         if (!v) return v;
@@ -870,7 +975,21 @@ var FlashPlayer = (function () {
 
   Player.prototype.drawPath = function (p, path, cx) {
     var ctx = this.ctx;
+    if (p.m) { ctx.save(); ctx.transform(p.m[0], p.m[1], p.m[2], p.m[3], p.m[4], p.m[5]); }
     {
+      if (p.bitmap !== undefined) {
+        var img = this.images[p.bitmap];
+        if (img && img.complete && img.naturalWidth) {
+          var pat = ctx.createPattern(img, "repeat");
+          pat.setTransform(new DOMMatrix(p.bm));
+          ctx.save();
+          ctx.globalAlpha = cx ? Math.max(0, Math.min(1, cx.mult[3] + cx.add[3] / 255)) : 1;
+          ctx.imageSmoothingEnabled = !p.pixelated;
+          ctx.fillStyle = pat;
+          ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+          ctx.restore();
+        }
+      }
       if (p.fill) {
         ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
         ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
@@ -894,6 +1013,176 @@ var FlashPlayer = (function () {
         }
       }
     }
+    if (p.m) ctx.restore();
+  };
+
+  // A text field's variable: {owner clip, name}. "name", "/path:name" and "path.name" forms.
+  Player.prototype.fieldVar = function (c) {
+    var s = String(c.field.var), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+    var owner = at < 0 ? c.parent : this.resolve(c.parent, s.slice(0, at) || "/");
+    return owner ? { owner: owner, name: key(owner, at < 0 ? s : s.slice(at + 1)) } : null;
+  };
+
+  Player.prototype.drawField = function (c, cx) {
+    var f = c.field, ctx = this.ctx, b = f.bounds, value;
+    if (f.var) {
+      var v = this.fieldVar(c);
+      value = v ? v.owner.vars[v.name] : undefined;
+    } else {
+      value = c.vars[key(c, "text")];
+      if (value === undefined) value = f.text;
+    }
+    var text = value === undefined || value === null ? "" : String(value);
+    if (f.password) text = text.replace(/./g, "*");
+    var focused = this.focus === c;
+    if (f.html) text = text.replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    var w = b[2] - b[0], h = b[3] - b[1];
+    ctx.save();
+    if (f.border) {
+      ctx.fillStyle = colour("#ffffff", 1, cx); ctx.fillRect(b[0], b[1], w, h);
+      ctx.strokeStyle = colour("#000000", 1, cx); ctx.lineWidth = 1; ctx.strokeRect(b[0], b[1], w, h);
+    }
+    var clip = new Path2D(); clip.rect(b[0], b[1], w, h); ctx.clip(clip);
+    ctx.font = f.size + "px " + (this.fontFamily[f.font] || "sans-serif");
+    ctx.fillStyle = colour(f.color.slice(0, 3), f.color[3] / 255, cx);
+    ctx.textBaseline = "alphabetic";
+    var inner = w - 4 - f.margin[0] - f.margin[1], lines = [];
+    text.split(/\r\n|\r|\n/).forEach(function (para, i) {
+      if (!f.multiline && i > 0) { lines[lines.length - 1] += " " + para; return; }
+      if (!f.wrap) { lines.push(para); return; }
+      var line = "";
+      para.split(/(\s+)/).forEach(function (word) {
+        if (line && ctx.measureText(line + word).width > inner && word.trim()) { lines.push(line.replace(/\s+$/, "")); line = word.replace(/^\s+/, ""); }
+        else line += word;
+      });
+      lines.push(line);
+    });
+    var lineHeight = f.size * 1.15 + f.leading, y = b[1] + 2 + f.size * 0.9;
+    lines.forEach(function (line, i) {
+      var lw = ctx.measureText(line).width, x = b[0] + 2 + f.margin[0];
+      if (f.align === 1) x = b[2] - 2 - f.margin[1] - lw;
+      else if (f.align === 2) x = b[0] + 2 + f.margin[0] + (inner - lw) / 2;
+      ctx.fillText(line, x, y);
+      // a blinking caret after the text of a focused input field
+      if (focused && i === lines.length - 1 && Math.floor(performance.now() / 530) % 2 === 0) {
+        ctx.fillRect(x + lw + 1, y - f.size * 0.85, 1, f.size);
+      }
+      y += lineHeight;
+    });
+    ctx.restore();
+  };
+
+  /* input text fields */
+
+  Player.prototype.fieldAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var found = null, self = this;
+    (function search(clip, matrix) {
+      clip.list.forEach(function (c) {
+        if (!c.visible || c.removed || c.clipDepth) return;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.field && c.field.input) {
+          var area = new Path2D();
+          self.addOutline(c, m, area);
+          if (probe.isPointInPath(area, x, y)) found = c;
+        }
+        search(c, m);
+      });
+    })(this.root, new DOMMatrix());
+    return found;
+  };
+
+  // The variable a field shows: {owner, name}; a field with none keeps its own "text".
+  Player.prototype.fieldTarget = function (c) {
+    return c.field.var ? this.fieldVar(c) : { owner: c, name: key(c, "text") };
+  };
+
+  // Typing goes through a hidden textarea, so keyboards on phones and input methods work.
+  Player.prototype.focusField = function (c) {
+    this.focus = c || null;
+    var ta = this.textInput, self = this;
+    if (!c) { if (ta && document.activeElement === ta) ta.blur(); return; }
+    if (!ta) {
+      ta = this.textInput = document.createElement("textarea");
+      ta.setAttribute("aria-label", "Text field");
+      ta.setAttribute("autocomplete", "off");
+      ta.spellcheck = false;
+      ta.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;resize:none;";
+      document.body.appendChild(ta);
+      ta.addEventListener("input", function () {
+        var t = self.focus && self.fieldTarget(self.focus);
+        if (t) t.owner.vars[t.name] = ta.value.replace(/\r?\n/g, "\r");
+      });
+      ta.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !(self.focus && self.focus.field.multiline)) e.preventDefault();
+      });
+      ta.addEventListener("blur", function () { self.focus = null; });
+    }
+    var t = this.fieldTarget(c), v = t ? t.owner.vars[t.name] : "";
+    ta.value = v === undefined || v === null ? "" : String(v).replace(/\r/g, "\n");
+    ta.maxLength = c.field.maxLength || 524288;
+    var r = this.canvas.getBoundingClientRect();
+    ta.style.left = r.left + "px"; ta.style.top = r.top + "px";
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+
+  /* buttons */
+
+  // The topmost button whose hit area is under (x, y), in stage coordinates.
+  Player.prototype.buttonAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var self = this;
+    function search(clip, matrix) {
+      var depths = Array.from(clip.list.keys()).sort(function (a, b) { return b - a; });
+      for (var i = 0; i < depths.length; i++) {
+        var c = clip.list.get(depths[i]);
+        if (!c.visible || c.removed || c.clipDepth) continue;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.parts) {
+          var area = new Path2D();
+          self.addOutline(c, m, area, "hit");
+          if (probe.isPointInPath(area, x, y)) return c;
+        } else {
+          var found = search(c, m);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    return search(this.root, new DOMMatrix());
+  };
+
+  Player.prototype.fireButton = function (b, event) {
+    if (!event || !b.button.events[event]) return;
+    var fns = this.buttonFns[b.id] || (this.buttonFns[b.id] = this.compileEvents(b.button.events));
+    // a button's handlers run in the timeline that holds the button
+    this.run(b.parent, fns[event]);
+  };
+
+  Player.prototype.pointer = function (type) {
+    var hit = this.buttonAt(this.mouse.x, this.mouse.y), was = this.hover, pressed = this.pressed;
+    if (was && was.removed) was = this.hover = null;
+    if (pressed && pressed.removed) pressed = this.pressed = null;
+    if (hit !== was) {
+      if (was) { was.buttonState = "up"; this.fireButton(was, pressed === was ? "dragOut" : pressed ? null : "rollOut"); }
+      if (hit) {
+        hit.buttonState = pressed === hit ? "down" : pressed ? "up" : "over";
+        this.fireButton(hit, pressed === hit ? "dragOver" : pressed ? null : "rollOver");
+      }
+      this.hover = hit;
+    }
+    if (type === "down" && !hit) this.focusField(this.fieldAt(this.mouse.x, this.mouse.y));
+    var overField = !hit && this.fieldAt(this.mouse.x, this.mouse.y);
+    if (type === "down" && hit) { this.pressed = hit; hit.buttonState = "down"; this.fireButton(hit, "press"); }
+    if (type === "up" && pressed) {
+      this.pressed = null;
+      if (hit === pressed) { pressed.buttonState = "over"; this.fireButton(pressed, "release"); }
+      else { pressed.buttonState = "up"; this.fireButton(pressed, "releaseOutside"); }
+    }
+    this.canvas.style.cursor = hit ? "pointer" : overField ? "text" : "";
+    this.flush();
   };
 
   // Drawing API: strokes are drawn as they go, fills close on endFill.
@@ -980,7 +1269,12 @@ var FlashPlayer = (function () {
       mbord: function (s) { return String(s).charCodeAt(0); },
       mblength: function (s) { return String(s).length; },
       mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
-      getURL: function (url, win) { window.open(url, win || "_self"); },
+      // Links to the web open in a new tab; relative ones (files next to the old SWF) are gone.
+      getURL: function (url) {
+        var u = String(url);
+        if (/^https?:\/\//i.test(u)) window.open(u, "_blank", "noopener");
+        else console.warn("getURL(" + u + "): not available in this conversion");
+      },
       fscommand: function () {},
       play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
       gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
@@ -1046,14 +1340,18 @@ var FlashPlayer = (function () {
       pos(e);
       if (player.drag) player.updateDrag();
       player.root.dispatch("mouseMove"); player.flush();
+      player.pointer("move");
     });
     canvas.addEventListener("mousedown", function (e) {
+      e.preventDefault(); // keep focus where the player puts it (a text field), and no text selection
       pos(e); player.mouse.down = true;
       player.root.dispatch("mouseDown"); player.flush();
+      player.pointer("down");
     });
     window.addEventListener("mouseup", function (e) {
       pos(e); player.mouse.down = false;
       player.root.dispatch("mouseUp"); player.flush();
+      player.pointer("up");
     });
     window.addEventListener("keydown", function (e) {
       player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
@@ -1101,7 +1399,7 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"dna_trailer","version":5,"width":220.0,"height":220.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M0.0 -0.5 L0.35 -0.35 0.5 0.0 0.35 0.35 0.0 0.5 -0.35 0.35 -0.5 0.0 -0.35 -0.35 0.0 -0.5","fill":"#000000","fillAlpha":1.0,"evenodd":true}],"7":[{"d":"M-29.5 -7.6 L-29.5 7.4 -51.5 7.4 -51.5 -7.6 -29.5 -7.6","fill":"#000000","fillAlpha":1.0,"evenodd":true},{"d":"M-29.5 -7.6 L-29.5 7.4 -51.5 7.4 -51.5 -7.6 -29.5 -7.6 Z","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}],"11":[{"d":"M20.0 220.0 L20.0 20.0 220.0 20.0 220.0 220.0 20.0 220.0 Z","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}]},"morphs":{},"bounds":{"1":[-0.5,-0.5,0.5,0.5],"7":[-51.5,-7.6,-29.5,7.4],"11":[20.0,20.0,220.0,220.0]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,20.0]},{"op":"place","depth":2,"id":1,"m":[1,0,0,1,0.0,10.0]},{"op":"place","depth":3,"id":1,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":4,"id":1,"m":[1,0,0,1,0.0,-10.0]},{"op":"place","depth":5,"id":1,"m":[1,0,0,1,0.0,-20.0]}]],"3":[[{"op":"script","src":"if(eval(\"/:play\") == 1)\n{\n   play();\n}\nelse\n{\n   gotoAndPlay(85);\n}"},{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9990845,0.039382935,-0.039382935,0.9990845,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9966278,0.078704834,-0.078704834,0.9966278,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.99263,0.11790466,-0.11790466,0.99263,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.98709106,0.15692139,-0.15692139,0.98709106,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.980011,0.19569397,-0.19569397,0.980011,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9714203,0.23416138,-0.23416138,0.9714203,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.96131897,0.27227783,-0.27227783,0.96131897,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9497223,0.30996704,-0.30996704,0.9497223,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.93551636,0.350235,-0.350235,0.93551636,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9208679,0.38685608,-0.38685608,0.9208679,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9048004,0.42286682,-0.42286682,0.9048004,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8873291,0.4582367,-0.4582367,0.8873291,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8684845,0.49287415,-0.49287415,0.8684845,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.84828186,0.5267639,-0.5267639,0.84828186,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.82676697,0.559845,-0.559845,0.82676697,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.80397034,0.59202576,-0.59202576,0.80397034,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7799225,0.62332153,-0.62332153,0.7799225,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7525177,0.6560974,-0.6560974,0.7525177,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7259979,0.685318,-0.685318,0.7259979,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.698349,0.7134552,-0.7134552,0.698349,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6696167,0.74050903,-0.74050903,0.6696167,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6398468,0.7664032,-0.7664032,0.6398468,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6090851,0.7911072,-0.7911072,0.6090851,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5773773,0.8145752,-0.8145752,0.5773773,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.54478455,0.836792,-0.836792,0.54478455,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.511322,0.8577118,-0.8577118,0.511322,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.47421265,0.8788605,-0.8788605,0.47421265,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.4391632,0.8969574,-0.8969574,0.4391632,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.40344238,0.91368103,-0.91368103,0.40344238,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.36709595,0.92897034,-0.92897034,0.36709595,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.33016968,0.9428406,-0.9428406,0.33016968,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.29273987,0.9552307,-0.9552307,0.29273987,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.2548523,0.96614075,-0.96614075,0.2548523,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.21658325,0.9755554,-0.9755554,0.21658325,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.17796326,0.9834442,-0.9834442,0.17796326,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.13581848,0.99028015,-0.99028015,0.13581848,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.09669495,0.9949951,-0.9949951,0.09669495,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.057418823,0.9981537,-0.9981537,0.057418823,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.018066406,0.9997711,-0.9997711,0.018066406,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.018066406,0.9997711,-0.9997711,-0.018066406,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.057418823,0.9981537,-0.9981537,-0.057418823,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.09669495,0.9949951,-0.9949951,-0.09669495,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.13581848,0.99028015,-0.99028015,-0.13581848,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.17796326,0.9834442,-0.9834442,-0.17796326,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.21658325,0.9755554,-0.9755554,-0.21658325,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.2548523,0.96614075,-0.96614075,-0.2548523,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.29273987,0.9552307,-0.9552307,-0.29273987,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.33016968,0.9428406,-0.9428406,-0.33016968,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.36709595,0.92897034,-0.92897034,-0.36709595,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.40344238,0.91368103,-0.91368103,-0.40344238,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.4391632,0.8969574,-0.8969574,-0.4391632,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.47421265,0.8788605,-0.8788605,-0.47421265,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.511322,0.8577118,-0.8577118,-0.511322,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.54478455,0.836792,-0.836792,-0.54478455,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.5773773,0.8145752,-0.8145752,-0.5773773,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.6090851,0.7911072,-0.7911072,-0.6090851,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.6398468,0.7664032,-0.7664032,-0.6398468,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.6696167,0.74050903,-0.74050903,-0.6696167,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.698349,0.7134552,-0.7134552,-0.698349,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.7259979,0.685318,-0.685318,-0.7259979,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.7525177,0.6560974,-0.6560974,-0.7525177,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.7799225,0.62332153,-0.62332153,-0.7799225,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.80397034,0.59202576,-0.59202576,-0.80397034,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.82676697,0.559845,-0.559845,-0.82676697,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.84828186,0.5267639,-0.5267639,-0.84828186,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.8684845,0.49287415,-0.49287415,-0.8684845,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.8873291,0.4582367,-0.4582367,-0.8873291,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9048004,0.42286682,-0.42286682,-0.9048004,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9208679,0.38685608,-0.38685608,-0.9208679,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.93551636,0.350235,-0.350235,-0.93551636,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9497223,0.30996704,-0.30996704,-0.9497223,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.96131897,0.27227783,-0.27227783,-0.96131897,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9714203,0.23416138,-0.23416138,-0.9714203,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.980011,0.19569397,-0.19569397,-0.980011,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.98709106,0.15692139,-0.15692139,-0.98709106,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.99263,0.11790466,-0.11790466,-0.99263,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9966278,0.078704834,-0.078704834,-0.9966278,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9990845,0.039382935,-0.039382935,-0.9990845,0.0,0.0]}],[{"op":"remove","depth":1},{"op":"script","src":"gotoAndPlay(1);"},{"op":"place","depth":1,"id":1,"m":[-1.0,0,0,-1.0,0.0,-20.0]},{"op":"place","depth":2,"id":1,"m":[-1.0,0,0,-1.0,0.0,-10.0]},{"op":"place","depth":3,"id":1,"m":[-1.0,0,0,-1.0,0.0,0.0]},{"op":"place","depth":4,"id":1,"m":[-1.0,0,0,-1.0,0.0,10.0]},{"op":"place","depth":5,"id":1,"m":[-1.0,0,0,-1.0,0.0,20.0]}],[],[],[],[],[{"op":"remove","depth":1},{"op":"remove","depth":2},{"op":"remove","depth":3},{"op":"remove","depth":4},{"op":"remove","depth":5},{"op":"script","src":"if(eval(\"/:play\") == 1)\n{\n   gotoAndPlay(1);\n   with(__scope(\"/punkter\")){\n      gotoAndPlay(1);\n   }\n}"},{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.0,0.0],"ratio":84}],[{"op":"script","src":"gotoAndPlay(_currentframe - 1);"}]],"4":[[{"op":"script","src":"i = 1;\nmax = 50;"},{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0],"cx":{"mult":[1.0,1.0,1.0,0.0],"add":[0,0,0,0]},"name":"p"}],[{"op":"script","src":"duplicateMovieClip(\"p\",\"p\" + \"\" + i,16384 + i);\ndragx = getProperty(\"/trailer\",\"_X\");\nxmitt = getProperty(\"/mitt\",\"_X\");\ndiffx = (dragx - xmitt) * 0.01;\ndragy = getProperty(\"/trailer\",\"_Y\");\nymitt = getProperty(\"/mitt\",\"_Y\");\ndiffy = (dragy - ymitt) * 0.01;\nsetProperty(\"p\" + \"\" + i,\"_X\", getProperty(\"p\",\"_X\") + i * diffx);\nsetProperty(\"p\" + \"\" + i,\"_Y\", getProperty(\"p\",\"_Y\") + i * diffy);\nsetProperty(\"p\" + \"\" + i,\"_xscale\", 100 + i * 3);\nsetProperty(\"p\" + \"\" + i,\"_yscale\", 100 + i * 3);\nsetProperty(\"p\" + \"\" + i,\"_alpha\", 100 / max * i);\ni = Number(i) + 1;\nif(eval(\"/:first\") == 0)\n{\n   x = 1;\n   while(x < i)\n   {\n      setProperty(\"p\" + \"\" + x,\"_X\", getProperty(\"p\",\"_X\") + x * diffx);\n      setProperty(\"p\" + \"\" + x,\"_Y\", getProperty(\"p\",\"_Y\") + x * diffy);\n      setProperty(\"p\" + \"\" + x,\"_xscale\", 100 + x * 3);\n      setProperty(\"p\" + \"\" + x,\"_yscale\", 100 + x * 3);\n      setProperty(\"p\" + \"\" + x,\"_alpha\", 100 / max * x);\n      x = Number(x) + 1;\n   }\n}\nelse if(eval(\"/:first\") == 1)\n{\n   x = 1;\n   while(x < max)\n   {\n      setProperty(\"p\" + \"\" + x,\"_X\", getProperty(\"p\",\"_X\") + x * diffx);\n      setProperty(\"p\" + \"\" + x,\"_Y\", getProperty(\"p\",\"_Y\") + x * diffy);\n      setProperty(\"p\" + \"\" + x,\"_xscale\", 100 + x * 3);\n      setProperty(\"p\" + \"\" + x,\"_yscale\", 100 + x * 3);\n      setProperty(\"p\" + \"\" + x,\"_alpha\", 100 / max * x);\n      x = Number(x) + 1;\n   }\n}"}],[{"op":"script","src":"if(Number(i) < Number(max))\n{\n   gotoAndPlay(_currentframe - 1);\n}\nelse\n{\n   if(eval(\"/:first\") == 0)\n   {\n      set(\"/:first\",1);\n   }\n   play();\n}"}],[{"op":"script","src":"dragx = getProperty(\"/trailer\",\"_X\");\nxmitt = getProperty(\"/mitt\",\"_X\");\ndiffx = (dragx - xmitt) * 0.01;\ndragy = getProperty(\"/trailer\",\"_Y\");\nymitt = getProperty(\"/mitt\",\"_Y\");\ndiffy = (dragy - ymitt) * 0.01;\ni = 0;\nwhile(i < max)\n{\n   setProperty(\"p\" + \"\" + i,\"_X\", getProperty(\"p\",\"_X\") + i * diffx);\n   setProperty(\"p\" + \"\" + i,\"_Y\", getProperty(\"p\",\"_Y\") + i * diffy);\n   setProperty(\"p\" + \"\" + i,\"_xscale\", 100 + i * 3);\n   setProperty(\"p\" + \"\" + i,\"_yscale\", 100 + i * 3);\n   setProperty(\"p\" + \"\" + i,\"_alpha\", 100 / max * i);\n   i = Number(i) + 1;\n}"}],[{"op":"script","src":"gotoAndPlay(_currentframe - 1);"}]],"12":[[]],"15":[[{"op":"script","src":"markerx = getProperty(\"/drag\",\"_X\");\nsectionsx = _X;\ndifferencex = markerx - sectionsx;\nmovex = differencex / 10;\nmarkery = getProperty(\"/drag\",\"_Y\");\nsectionsy = _Y;\ndifferencey = markery - sectionsy;\nmovey = differencey / 10;\n_X = Number(sectionsx) + Number(movex);\n_Y = Number(sectionsy) + Number(movey);"}],[{"op":"script","src":"gotoAndPlay(1);"}]]},"labels":{"3":{"check":84}},"root":[[{"op":"script","src":"play = 1;\nfirst = 0;\nmovie_height = 200;\nmovie_width = 200;\nplay = 1;\nstartDrag(\"drag\",1);\nsetProperty(\"mitt\",\"_Y\", movie_height / 2 + 20);\nsetProperty(\"mitt\",\"_X\", movie_width / 2 + 20);"},{"op":"place","depth":1,"id":4,"m":[1,0,0,1,120.0,120.0],"name":"punkter"},{"op":"place","depth":3,"id":8,"m":[1,0,0,1,231.5,37.6]},{"op":"place","depth":6,"id":10,"m":[1,0,0,1,231.5,57.6]},{"op":"place","depth":9,"id":11,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":10,"id":12,"m":[1,0,0,1,0.0,-25.0],"name":"drag"},{"op":"place","depth":12,"id":12,"m":[1,0,0,1,0.0,-50.0],"name":"mitt"},{"op":"place","depth":14,"id":13,"m":[1.0,0,0,1.0028839,27.0,-31.7]},{"op":"place","depth":15,"id":14,"m":[1.0,0,0,1.0028839,27.0,-56.7]},{"op":"place","depth":16,"id":15,"m":[1,0,0,1,0.0,-75.0],"name":"trailer"}]],"warnings":["character type not rendered yet: DefineButton2Tag","character type not rendered yet: DefineTextTag"]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"dna_trailer","version":5,"width":220.0,"height":220.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M0.0 -0.5 L0.35 -0.35 0.5 0.0 0.35 0.35 0.0 0.5 -0.35 0.35 -0.5 0.0 -0.35 -0.35 0.0 -0.5","fill":"#000000","fillAlpha":1.0,"evenodd":true}],"6":[{"d":"M7.5 -26.55 L7.5 -23.1 Q8.95 -25.1 10.75 -26.1 12.6 -27.15 15.2 -27.15 18.6 -27.15 21.2 -25.4 23.8 -23.65 25.1 -20.45 26.45 -17.25 26.45 -13.45 26.45 -9.4 25.0 -6.1 23.5 -2.85 20.75 -1.1 17.95 0.6 14.85 0.6 12.6 0.6 10.85 -0.35 9.05 -1.3 7.9 -2.75 L7.9 10.2 3.4 10.2 3.4 -26.55 7.5 -26.55 M7.45 -13.1 Q7.45 -8.0 9.55 -5.55 11.6 -3.1 14.55 -3.1 17.55 -3.1 19.7 -5.6 21.85 -8.15 21.85 -13.5 21.85 -18.55 19.75 -21.1 17.65 -23.6 14.75 -23.6 11.9 -23.6 9.7 -20.9 7.45 -18.25 7.45 -13.1","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,0.0,8.95]},{"d":"M7.8 -36.65 L7.8 0.0 3.3 0.0 3.3 -36.65 7.8 -36.65","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,5.55,8.95]},{"d":"M20.15 -26.35 Q22.25 -25.55 23.25 -24.3 24.25 -23.1 24.65 -21.25 L24.9 -17.1 24.9 -11.1 Q24.9 -4.85 25.2 -3.15 25.45 -1.5 26.3 0.0 L21.6 0.0 Q20.9 -1.4 20.7 -3.25 18.2 -1.15 15.9 -0.25 13.6 0.6 10.95 0.6 6.55 0.6 4.2 -1.5 1.85 -3.65 1.85 -7.0 1.85 -8.95 2.75 -10.55 3.65 -12.15 5.1 -13.15 6.5 -14.1 8.3 -14.6 L12.3 -15.3 Q17.75 -15.95 20.35 -16.85 L20.35 -18.0 Q20.35 -20.75 19.1 -21.9 17.35 -23.4 13.95 -23.4 10.8 -23.4 9.3 -22.3 7.75 -21.2 7.05 -18.35 L2.65 -18.95 Q3.25 -21.8 4.6 -23.5 6.0 -25.25 8.6 -26.2 11.2 -27.15 14.6 -27.15 18.0 -27.15 20.15 -26.35 M8.05 -4.1 Q9.4 -2.9 12.0 -2.9 14.6 -2.9 16.65 -4.05 18.65 -5.2 19.6 -7.15 20.35 -8.7 20.35 -11.65 L20.35 -13.3 Q17.9 -12.3 13.0 -11.6 L9.05 -10.7 Q7.9 -10.2 7.3 -9.25 6.65 -8.3 6.65 -7.1 6.65 -5.3 8.05 -4.1","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,7.75,8.95]},{"d":"M25.15 -26.55 L15.05 0.45 Q13.45 4.85 12.55 6.5 11.35 8.7 9.8 9.75 8.25 10.8 6.1 10.8 L3.2 10.25 2.7 6.0 5.25 6.4 7.65 5.9 9.15 4.5 10.5 1.15 10.9 0.05 0.85 -26.55 5.7 -26.55 11.2 -11.15 13.15 -5.0 Q13.9 -8.1 15.0 -11.05 L20.65 -26.55 25.15 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,13.3,8.95]}],"7":[{"d":"M-29.5 -7.6 L-29.5 7.4 -51.5 7.4 -51.5 -7.6 -29.5 -7.6","fill":"#000000","fillAlpha":1.0,"evenodd":true},{"d":"M-29.5 -7.6 L-29.5 7.4 -51.5 7.4 -51.5 -7.6 -29.5 -7.6 Z","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"9":[{"d":"M17.6 -26.25 Q19.95 -25.35 21.1 -23.8 22.2 -22.25 22.65 -19.7 L18.25 -19.1 Q17.95 -21.15 16.5 -22.3 15.05 -23.45 12.45 -23.45 9.35 -23.45 8.0 -22.4 6.7 -21.4 6.7 -20.0 6.7 -19.15 7.25 -18.45 7.8 -17.7 8.95 -17.25 L12.95 -16.1 19.6 -14.0 Q21.5 -13.2 22.55 -11.65 23.65 -10.1 23.65 -7.8 23.65 -5.55 22.35 -3.55 21.0 -1.55 18.55 -0.45 16.05 0.6 12.95 0.6 7.75 0.6 5.05 -1.55 2.35 -3.7 1.6 -7.9 L6.05 -8.6 Q6.4 -5.95 8.15 -4.5 9.85 -3.1 12.9 -3.1 16.0 -3.1 17.5 -4.35 19.0 -5.6 19.0 -7.3 19.0 -8.85 17.7 -9.7 16.75 -10.3 13.1 -11.25 8.15 -12.5 6.25 -13.4 4.3 -14.3 3.35 -15.9 2.35 -17.55 2.35 -19.5 2.35 -21.25 3.15 -22.75 3.95 -24.3 5.35 -25.3 6.4 -26.05 8.25 -26.6 L12.1 -27.15 Q15.25 -27.15 17.6 -26.25","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,0.0,8.95]},{"d":"M13.2 -26.55 L13.2 -23.05 8.7 -23.05 8.7 -7.5 Q8.7 -5.6 8.95 -5.05 9.15 -4.5 9.7 -4.15 10.25 -3.85 11.25 -3.85 L13.2 -4.0 13.85 -0.05 10.45 0.35 Q8.0 0.35 6.65 -0.4 5.3 -1.2 4.75 -2.45 4.2 -3.7 4.2 -7.75 L4.2 -23.05 0.9 -23.05 0.9 -26.55 4.2 -26.55 4.2 -33.1 8.7 -35.8 8.7 -26.55 13.2 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,5.0,8.95]},{"d":"M6.35 -13.25 Q6.35 -8.15 8.55 -5.6 10.8 -3.1 14.15 -3.1 17.5 -3.1 19.75 -5.65 21.95 -8.2 21.95 -13.4 21.95 -18.35 19.75 -20.85 17.5 -23.4 14.15 -23.4 10.8 -23.4 8.55 -20.9 6.35 -18.35 6.35 -13.25 M5.8 -24.2 Q9.25 -27.15 14.15 -27.15 19.65 -27.15 23.1 -23.55 26.6 -19.95 26.6 -13.65 26.6 -8.5 25.05 -5.55 23.5 -2.65 20.6 -1.0 17.65 0.6 14.15 0.6 8.6 0.6 5.15 -2.95 1.7 -6.55 1.7 -13.25 1.7 -20.65 5.8 -24.2","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,7.8,8.95]},{"d":"M7.5 -26.55 L7.5 -23.1 Q8.95 -25.1 10.75 -26.1 12.6 -27.15 15.2 -27.15 18.6 -27.15 21.2 -25.4 23.8 -23.65 25.1 -20.45 26.45 -17.25 26.45 -13.45 26.45 -9.4 25.0 -6.1 23.5 -2.85 20.75 -1.1 17.95 0.6 14.85 0.6 12.6 0.6 10.85 -0.35 9.05 -1.3 7.9 -2.75 L7.9 10.2 3.4 10.2 3.4 -26.55 7.5 -26.55 M7.45 -13.1 Q7.45 -8.0 9.55 -5.55 11.6 -3.1 14.55 -3.1 17.55 -3.1 19.7 -5.6 21.85 -8.15 21.85 -13.5 21.85 -18.55 19.75 -21.1 17.65 -23.6 14.75 -23.6 11.9 -23.6 9.7 -20.9 7.45 -18.25 7.45 -13.1","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,13.35,8.95]}],"11":[{"d":"M20.0 220.0 L20.0 20.0 220.0 20.0 220.0 220.0 20.0 220.0 Z","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}],"13":[{"d":"M2.8 -16.0 L2.8 -20.2 27.1 -30.45 27.1 -26.0 7.85 -18.1 27.1 -10.1 27.1 -5.65 2.8 -16.0","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,0.0,10.75]},{"d":"M24.8 -36.65 L24.8 0.0 20.6 0.0 20.6 -3.35 Q18.1 0.6 13.2 0.6 10.0 0.6 7.35 -1.15 4.7 -2.9 3.25 -6.0 1.75 -9.15 1.75 -13.25 1.75 -17.2 3.1 -20.45 4.4 -23.7 7.05 -25.4 9.7 -27.15 13.0 -27.15 15.4 -27.15 17.25 -26.1 19.15 -25.1 20.3 -23.5 L20.3 -36.65 24.8 -36.65 M13.4 -23.4 Q10.4 -23.4 8.4 -20.95 6.4 -18.5 6.4 -13.25 6.4 -8.15 8.55 -5.6 10.7 -3.1 13.6 -3.1 16.55 -3.1 18.65 -5.5 20.7 -7.9 20.7 -12.85 20.7 -18.3 18.6 -20.85 16.5 -23.4 13.4 -23.4","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,7.0,10.75]},{"d":"M7.4 -26.55 L7.4 -22.5 Q8.95 -25.35 10.25 -26.25 11.55 -27.15 13.15 -27.15 15.4 -27.15 17.75 -25.7 L16.2 -21.5 Q14.55 -22.5 12.9 -22.5 11.45 -22.5 10.25 -21.6 9.1 -20.7 8.6 -19.15 7.85 -16.75 7.85 -13.9 L7.85 0.0 3.35 0.0 3.35 -26.55 7.4 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,13.65,10.75]},{"d":"M20.15 -26.35 Q22.25 -25.55 23.25 -24.3 24.25 -23.1 24.65 -21.25 L24.9 -17.1 24.9 -11.1 Q24.9 -4.85 25.2 -3.15 25.45 -1.5 26.3 0.0 L21.6 0.0 Q20.9 -1.4 20.7 -3.25 18.2 -1.15 15.9 -0.25 13.6 0.6 10.95 0.6 6.55 0.6 4.2 -1.5 1.85 -3.65 1.85 -7.0 1.85 -8.95 2.75 -10.55 3.65 -12.15 5.1 -13.15 6.5 -14.1 8.3 -14.6 L12.3 -15.3 Q17.75 -15.95 20.35 -16.85 L20.35 -18.0 Q20.35 -20.75 19.1 -21.9 17.35 -23.4 13.95 -23.4 10.8 -23.4 9.3 -22.3 7.75 -21.2 7.05 -18.35 L2.65 -18.95 Q3.25 -21.8 4.6 -23.5 6.0 -25.25 8.6 -26.2 11.2 -27.15 14.6 -27.15 18.0 -27.15 20.15 -26.35 M8.05 -4.1 Q9.4 -2.9 12.0 -2.9 14.6 -2.9 16.65 -4.05 18.65 -5.2 19.6 -7.15 20.35 -8.7 20.35 -11.65 L20.35 -13.3 Q17.9 -12.3 13.0 -11.6 L9.05 -10.7 Q7.9 -10.2 7.3 -9.25 6.65 -8.3 6.65 -7.1 6.65 -5.3 8.05 -4.1","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,17.65,10.75]},{"d":"M25.05 -26.55 L25.05 -3.6 Q25.05 2.6 23.8 5.2 22.55 7.8 19.8 9.3 17.05 10.8 13.05 10.8 8.3 10.8 5.4 8.65 2.45 6.5 2.55 2.2 L6.95 2.85 Q7.2 4.9 8.45 5.8 10.15 7.05 13.05 7.05 16.15 7.05 17.85 5.8 19.55 4.55 20.15 2.3 20.5 0.95 20.5 -3.45 17.55 0.0 13.15 0.0 7.65 0.0 4.65 -3.95 1.65 -7.9 1.65 -13.4 1.65 -17.2 3.05 -20.4 4.4 -23.65 7.05 -25.4 9.65 -27.15 13.15 -27.15 17.85 -27.15 20.9 -23.35 L20.9 -26.55 25.05 -26.55 M6.3 -13.75 Q6.3 -8.5 8.35 -6.1 10.45 -3.7 13.55 -3.7 16.65 -3.7 18.75 -6.1 20.85 -8.5 20.85 -13.6 20.85 -18.45 18.7 -20.95 16.55 -23.4 13.5 -23.4 10.5 -23.4 8.4 -20.95 6.3 -18.55 6.3 -13.75","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,24.3,10.75]}],"14":[{"d":"M2.8 -16.0 L2.8 -20.2 27.1 -30.45 27.1 -26.0 7.85 -18.1 27.1 -10.1 27.1 -5.65 2.8 -16.0","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,0.0,10.75]},{"d":"M37.25 -24.95 Q39.35 -22.75 39.35 -18.2 L39.35 0.0 34.9 0.0 34.9 -16.7 Q34.9 -19.4 34.45 -20.6 34.0 -21.8 32.85 -22.5 31.7 -23.25 30.15 -23.25 27.35 -23.25 25.5 -21.35 23.65 -19.5 23.65 -15.4 L23.65 0.0 19.15 0.0 19.15 -17.25 Q19.15 -20.25 18.05 -21.75 16.95 -23.25 14.45 -23.25 12.55 -23.25 10.95 -22.25 9.35 -21.25 8.6 -19.3 7.9 -17.4 7.9 -13.75 L7.9 0.0 3.4 0.0 3.4 -26.55 7.4 -26.55 7.4 -22.8 Q8.65 -24.75 10.75 -25.95 12.8 -27.15 15.45 -27.15 18.4 -27.15 20.3 -25.9 22.2 -24.7 22.95 -22.5 26.1 -27.15 31.15 -27.15 35.1 -27.15 37.25 -24.95","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,7.0,10.75]},{"d":"M7.9 -26.55 L7.9 0.0 3.4 0.0 3.4 -26.55 7.9 -26.55 M3.4 -31.45 L3.4 -36.65 7.9 -36.65 7.9 -31.45 3.4 -31.45","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,17.0,10.75]},{"d":"M13.2 -26.55 L13.2 -23.05 8.7 -23.05 8.7 -7.5 Q8.7 -5.6 8.95 -5.05 9.15 -4.5 9.7 -4.15 10.25 -3.85 11.25 -3.85 L13.2 -4.0 13.85 -0.05 10.45 0.35 Q8.0 0.35 6.65 -0.4 5.3 -1.2 4.75 -2.45 4.2 -3.7 4.2 -7.75 L4.2 -23.05 0.9 -23.05 0.9 -26.55 4.2 -26.55 4.2 -33.1 8.7 -35.8 8.7 -26.55 13.2 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,19.65,10.75]},{"d":"M13.2 -26.55 L13.2 -23.05 8.7 -23.05 8.7 -7.5 Q8.7 -5.6 8.95 -5.05 9.15 -4.5 9.7 -4.15 10.25 -3.85 11.25 -3.85 L13.2 -4.0 13.85 -0.05 10.45 0.35 Q8.0 0.35 6.65 -0.4 5.3 -1.2 4.75 -2.45 4.2 -3.7 4.2 -7.75 L4.2 -23.05 0.9 -23.05 0.9 -26.55 4.2 -26.55 4.2 -33.1 8.7 -35.8 8.7 -26.55 13.2 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,23.0,10.75]},{"d":"M7.5 -26.55 L7.5 -23.1 Q8.95 -25.1 10.75 -26.1 12.6 -27.15 15.2 -27.15 18.6 -27.15 21.2 -25.4 23.8 -23.65 25.1 -20.45 26.45 -17.25 26.45 -13.45 26.45 -9.4 25.0 -6.1 23.5 -2.85 20.75 -1.1 17.95 0.6 14.85 0.6 12.6 0.6 10.85 -0.35 9.05 -1.3 7.9 -2.75 L7.9 10.2 3.4 10.2 3.4 -26.55 7.5 -26.55 M7.45 -13.1 Q7.45 -8.0 9.55 -5.55 11.6 -3.1 14.55 -3.1 17.55 -3.1 19.7 -5.6 21.85 -8.15 21.85 -13.5 21.85 -18.55 19.75 -21.1 17.65 -23.6 14.75 -23.6 11.9 -23.6 9.7 -20.9 7.45 -18.25 7.45 -13.1","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,29.7,10.75]},{"d":"M24.8 -26.55 L24.8 0.0 20.8 0.0 20.8 -3.9 Q17.7 0.6 12.35 0.6 10.0 0.6 8.0 -0.3 5.95 -1.2 4.95 -2.55 3.95 -3.9 3.55 -5.9 3.3 -7.2 3.3 -10.1 L3.3 -26.55 7.8 -26.55 7.8 -11.8 Q7.8 -8.3 8.05 -7.05 8.5 -5.3 9.85 -4.25 11.25 -3.25 13.25 -3.25 15.3 -3.25 17.05 -4.3 18.85 -5.35 19.6 -7.1 20.3 -8.9 20.3 -12.3 L20.3 -26.55 24.8 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,36.35,10.75]},{"d":"M7.45 -26.55 L7.45 -22.75 Q10.35 -27.15 15.9 -27.15 18.3 -27.15 20.3 -26.25 22.3 -25.4 23.3 -24.0 24.3 -22.6 24.7 -20.7 L24.95 -16.3 24.95 0.0 20.45 0.0 20.45 -16.15 Q20.45 -18.9 19.95 -20.25 19.4 -21.6 18.1 -22.4 16.75 -23.25 14.95 -23.25 12.05 -23.25 10.0 -21.4 7.9 -19.6 7.9 -14.5 L7.9 0.0 3.4 0.0 3.4 -26.55 7.45 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,43.0,10.75]},{"d":"M7.9 -10.5 L7.9 0.0 3.4 0.0 3.4 -36.65 7.9 -36.65 7.9 -15.75 18.55 -26.55 24.4 -26.55 14.25 -16.7 25.4 0.0 19.85 0.0 11.1 -13.55 7.9 -10.5","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,49.65,10.75]},{"d":"M13.2 -26.55 L13.2 -23.05 8.7 -23.05 8.7 -7.5 Q8.7 -5.6 8.95 -5.05 9.15 -4.5 9.7 -4.15 10.25 -3.85 11.25 -3.85 L13.2 -4.0 13.85 -0.05 10.45 0.35 Q8.0 0.35 6.65 -0.4 5.3 -1.2 4.75 -2.45 4.2 -3.7 4.2 -7.75 L4.2 -23.05 0.9 -23.05 0.9 -26.55 4.2 -26.55 4.2 -33.1 8.7 -35.8 8.7 -26.55 13.2 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.2344,0.0,0.0,0.2344,55.65,10.75]}]},"morphs":{},"bounds":{"1":[-0.5,-0.5,0.5,0.5],"6":[0.65,1.8,24.55,11.05],"7":[-51.5,-7.6,-29.5,7.4],"9":[0.3,1.95,25.15,10.95],"11":[20.0,20.0,220.0,220.0],"13":[0.65,2.15,38.45,13.3],"14":[0.65,2.15,66.5,13.15]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,20.0]},{"op":"place","depth":2,"id":1,"m":[1,0,0,1,0.0,10.0]},{"op":"place","depth":3,"id":1,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":4,"id":1,"m":[1,0,0,1,0.0,-10.0]},{"op":"place","depth":5,"id":1,"m":[1,0,0,1,0.0,-20.0]}]],"3":[[{"op":"script","src":"if(eval(\"/:play\") == 1)\n{\n   play();\n}\nelse\n{\n   gotoAndPlay(85);\n}"},{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9990845,0.039382935,-0.039382935,0.9990845,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9966278,0.078704834,-0.078704834,0.9966278,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.99263,0.11790466,-0.11790466,0.99263,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.98709106,0.15692139,-0.15692139,0.98709106,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.980011,0.19569397,-0.19569397,0.980011,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9714203,0.23416138,-0.23416138,0.9714203,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.96131897,0.27227783,-0.27227783,0.96131897,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9497223,0.30996704,-0.30996704,0.9497223,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.93551636,0.350235,-0.350235,0.93551636,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9208679,0.38685608,-0.38685608,0.9208679,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9048004,0.42286682,-0.42286682,0.9048004,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8873291,0.4582367,-0.4582367,0.8873291,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8684845,0.49287415,-0.49287415,0.8684845,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.84828186,0.5267639,-0.5267639,0.84828186,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.82676697,0.559845,-0.559845,0.82676697,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.80397034,0.59202576,-0.59202576,0.80397034,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7799225,0.62332153,-0.62332153,0.7799225,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7525177,0.6560974,-0.6560974,0.7525177,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7259979,0.685318,-0.685318,0.7259979,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.698349,0.7134552,-0.7134552,0.698349,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6696167,0.74050903,-0.74050903,0.6696167,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6398468,0.7664032,-0.7664032,0.6398468,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6090851,0.7911072,-0.7911072,0.6090851,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5773773,0.8145752,-0.8145752,0.5773773,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.54478455,0.836792,-0.836792,0.54478455,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.511322,0.8577118,-0.8577118,0.511322,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.47421265,0.8788605,-0.8788605,0.47421265,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.4391632,0.8969574,-0.8969574,0.4391632,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.40344238,0.91368103,-0.91368103,0.40344238,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.36709595,0.92897034,-0.92897034,0.36709595,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.33016968,0.9428406,-0.9428406,0.33016968,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.29273987,0.9552307,-0.9552307,0.29273987,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.2548523,0.96614075,-0.96614075,0.2548523,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.21658325,0.9755554,-0.9755554,0.21658325,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.17796326,0.9834442,-0.9834442,0.17796326,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.13581848,0.99028015,-0.99028015,0.13581848,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.09669495,0.9949951,-0.9949951,0.09669495,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.057418823,0.9981537,-0.9981537,0.057418823,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.018066406,0.9997711,-0.9997711,0.018066406,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.018066406,0.9997711,-0.9997711,-0.018066406,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.057418823,0.9981537,-0.9981537,-0.057418823,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.09669495,0.9949951,-0.9949951,-0.09669495,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.13581848,0.99028015,-0.99028015,-0.13581848,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.17796326,0.9834442,-0.9834442,-0.17796326,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.21658325,0.9755554,-0.9755554,-0.21658325,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.2548523,0.96614075,-0.96614075,-0.2548523,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.29273987,0.9552307,-0.9552307,-0.29273987,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.33016968,0.9428406,-0.9428406,-0.33016968,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.36709595,0.92897034,-0.92897034,-0.36709595,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.40344238,0.91368103,-0.91368103,-0.40344238,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.4391632,0.8969574,-0.8969574,-0.4391632,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.47421265,0.8788605,-0.8788605,-0.47421265,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.511322,0.8577118,-0.8577118,-0.511322,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.54478455,0.836792,-0.836792,-0.54478455,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.5773773,0.8145752,-0.8145752,-0.5773773,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.6090851,0.7911072,-0.7911072,-0.6090851,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.6398468,0.7664032,-0.7664032,-0.6398468,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.6696167,0.74050903,-0.74050903,-0.6696167,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.698349,0.7134552,-0.7134552,-0.698349,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.7259979,0.685318,-0.685318,-0.7259979,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.7525177,0.6560974,-0.6560974,-0.7525177,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.7799225,0.62332153,-0.62332153,-0.7799225,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.80397034,0.59202576,-0.59202576,-0.80397034,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.82676697,0.559845,-0.559845,-0.82676697,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.84828186,0.5267639,-0.5267639,-0.84828186,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.8684845,0.49287415,-0.49287415,-0.8684845,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.8873291,0.4582367,-0.4582367,-0.8873291,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9048004,0.42286682,-0.42286682,-0.9048004,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9208679,0.38685608,-0.38685608,-0.9208679,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.93551636,0.350235,-0.350235,-0.93551636,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9497223,0.30996704,-0.30996704,-0.9497223,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.96131897,0.27227783,-0.27227783,-0.96131897,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9714203,0.23416138,-0.23416138,-0.9714203,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.980011,0.19569397,-0.19569397,-0.980011,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.98709106,0.15692139,-0.15692139,-0.98709106,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.99263,0.11790466,-0.11790466,-0.99263,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9966278,0.078704834,-0.078704834,-0.9966278,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[-0.9990845,0.039382935,-0.039382935,-0.9990845,0.0,0.0]}],[{"op":"remove","depth":1},{"op":"script","src":"gotoAndPlay(1);"},{"op":"place","depth":1,"id":1,"m":[-1.0,0,0,-1.0,0.0,-20.0]},{"op":"place","depth":2,"id":1,"m":[-1.0,0,0,-1.0,0.0,-10.0]},{"op":"place","depth":3,"id":1,"m":[-1.0,0,0,-1.0,0.0,0.0]},{"op":"place","depth":4,"id":1,"m":[-1.0,0,0,-1.0,0.0,10.0]},{"op":"place","depth":5,"id":1,"m":[-1.0,0,0,-1.0,0.0,20.0]}],[],[],[],[],[{"op":"remove","depth":1},{"op":"remove","depth":2},{"op":"remove","depth":3},{"op":"remove","depth":4},{"op":"remove","depth":5},{"op":"script","src":"if(eval(\"/:play\") == 1)\n{\n   gotoAndPlay(1);\n   with(__scope(\"/punkter\")){\n      gotoAndPlay(1);\n   }\n}"},{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.0,0.0],"ratio":84}],[{"op":"script","src":"gotoAndPlay(_currentframe - 1);"}]],"4":[[{"op":"script","src":"i = 1;\nmax = 50;"},{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0],"cx":{"mult":[1.0,1.0,1.0,0.0],"add":[0,0,0,0]},"name":"p"}],[{"op":"script","src":"duplicateMovieClip(\"p\",\"p\" + \"\" + i,16384 + i);\ndragx = getProperty(\"/trailer\",\"_X\");\nxmitt = getProperty(\"/mitt\",\"_X\");\ndiffx = (dragx - xmitt) * 0.01;\ndragy = getProperty(\"/trailer\",\"_Y\");\nymitt = getProperty(\"/mitt\",\"_Y\");\ndiffy = (dragy - ymitt) * 0.01;\nsetProperty(\"p\" + \"\" + i,\"_X\", getProperty(\"p\",\"_X\") + i * diffx);\nsetProperty(\"p\" + \"\" + i,\"_Y\", getProperty(\"p\",\"_Y\") + i * diffy);\nsetProperty(\"p\" + \"\" + i,\"_xscale\", 100 + i * 3);\nsetProperty(\"p\" + \"\" + i,\"_yscale\", 100 + i * 3);\nsetProperty(\"p\" + \"\" + i,\"_alpha\", 100 / max * i);\ni = Number(i) + 1;\nif(eval(\"/:first\") == 0)\n{\n   x = 1;\n   while(x < i)\n   {\n      setProperty(\"p\" + \"\" + x,\"_X\", getProperty(\"p\",\"_X\") + x * diffx);\n      setProperty(\"p\" + \"\" + x,\"_Y\", getProperty(\"p\",\"_Y\") + x * diffy);\n      setProperty(\"p\" + \"\" + x,\"_xscale\", 100 + x * 3);\n      setProperty(\"p\" + \"\" + x,\"_yscale\", 100 + x * 3);\n      setProperty(\"p\" + \"\" + x,\"_alpha\", 100 / max * x);\n      x = Number(x) + 1;\n   }\n}\nelse if(eval(\"/:first\") == 1)\n{\n   x = 1;\n   while(x < max)\n   {\n      setProperty(\"p\" + \"\" + x,\"_X\", getProperty(\"p\",\"_X\") + x * diffx);\n      setProperty(\"p\" + \"\" + x,\"_Y\", getProperty(\"p\",\"_Y\") + x * diffy);\n      setProperty(\"p\" + \"\" + x,\"_xscale\", 100 + x * 3);\n      setProperty(\"p\" + \"\" + x,\"_yscale\", 100 + x * 3);\n      setProperty(\"p\" + \"\" + x,\"_alpha\", 100 / max * x);\n      x = Number(x) + 1;\n   }\n}"}],[{"op":"script","src":"if(Number(i) < Number(max))\n{\n   gotoAndPlay(_currentframe - 1);\n}\nelse\n{\n   if(eval(\"/:first\") == 0)\n   {\n      set(\"/:first\",1);\n   }\n   play();\n}"}],[{"op":"script","src":"dragx = getProperty(\"/trailer\",\"_X\");\nxmitt = getProperty(\"/mitt\",\"_X\");\ndiffx = (dragx - xmitt) * 0.01;\ndragy = getProperty(\"/trailer\",\"_Y\");\nymitt = getProperty(\"/mitt\",\"_Y\");\ndiffy = (dragy - ymitt) * 0.01;\ni = 0;\nwhile(i < max)\n{\n   setProperty(\"p\" + \"\" + i,\"_X\", getProperty(\"p\",\"_X\") + i * diffx);\n   setProperty(\"p\" + \"\" + i,\"_Y\", getProperty(\"p\",\"_Y\") + i * diffy);\n   setProperty(\"p\" + \"\" + i,\"_xscale\", 100 + i * 3);\n   setProperty(\"p\" + \"\" + i,\"_yscale\", 100 + i * 3);\n   setProperty(\"p\" + \"\" + i,\"_alpha\", 100 / max * i);\n   i = Number(i) + 1;\n}"}],[{"op":"script","src":"gotoAndPlay(_currentframe - 1);"}]],"12":[[]],"15":[[{"op":"script","src":"markerx = getProperty(\"/drag\",\"_X\");\nsectionsx = _X;\ndifferencex = markerx - sectionsx;\nmovex = differencex / 10;\nmarkery = getProperty(\"/drag\",\"_Y\");\nsectionsy = _Y;\ndifferencey = markery - sectionsy;\nmovey = differencey / 10;\n_X = Number(sectionsx) + Number(movex);\n_Y = Number(sectionsy) + Number(movey);"}],[{"op":"script","src":"gotoAndPlay(1);"}]]},"labels":{"3":{"check":84}},"root":[[{"op":"script","src":"play = 1;\nfirst = 0;\nmovie_height = 200;\nmovie_width = 200;\nplay = 1;\nstartDrag(\"drag\",1);\nsetProperty(\"mitt\",\"_Y\", movie_height / 2 + 20);\nsetProperty(\"mitt\",\"_X\", movie_width / 2 + 20);"},{"op":"place","depth":1,"id":4,"m":[1,0,0,1,120.0,120.0],"name":"punkter"},{"op":"place","depth":3,"id":8,"m":[1,0,0,1,231.5,37.6]},{"op":"place","depth":6,"id":10,"m":[1,0,0,1,231.5,57.6]},{"op":"place","depth":9,"id":11,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":10,"id":12,"m":[1,0,0,1,0.0,-25.0],"name":"drag"},{"op":"place","depth":12,"id":12,"m":[1,0,0,1,0.0,-50.0],"name":"mitt"},{"op":"place","depth":14,"id":13,"m":[1.0,0,0,1.0028839,27.0,-31.7]},{"op":"place","depth":15,"id":14,"m":[1.0,0,0,1.0028839,27.0,-56.7]},{"op":"place","depth":16,"id":15,"m":[1,0,0,1,0.0,-75.0],"name":"trailer"}]],"bitmaps":{},"texts":{},"buttons":{"8":{"records":[{"id":6,"depth":1,"states":["up","over","down"],"m":[1.0004883,0,0,1.0032959,-49.5,-5.6]},{"id":7,"depth":1,"states":["hit"],"m":[1.2272797,0,0,1.1333313,9.7,0.0]},{"id":6,"depth":2,"states":["hit"],"m":[1.0004883,0,0,1.0032959,-49.5,-5.6]}],"events":{"release":"play = 1;"},"menu":false},"10":{"records":[{"id":9,"depth":1,"states":["up","over","down"],"m":[1.0004883,0,0,1.0032959,-49.5,-5.6]},{"id":7,"depth":1,"states":["hit"],"m":[1,0,0,1,0.0,0.0]},{"id":9,"depth":2,"states":["hit"],"m":[1.0004883,0,0,1.0032959,-49.5,-5.6]}],"events":{"release":"play = 0;"},"menu":false}},"fonts":{},"warnings":[]});
 </script>
 </body>
 </html>

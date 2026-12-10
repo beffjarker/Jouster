@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 19:39",
+  "generated": "2026-12-09 19:59",
   "experiments": [
     {
       "slug": "dna_trailer",
@@ -12,11 +12,8 @@
       "frames": 1,
       "swfVersion": 5,
       "scripts": 14,
-      "warnings": [
-        "character type not rendered yet: DefineButton2Tag",
-        "character type not rendered yet: DefineTextTag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "dna_trailer.html"
     },
     {
@@ -60,10 +57,8 @@
       "frames": 1,
       "swfVersion": 4,
       "scripts": 8,
-      "warnings": [
-        "character type not rendered yet: DefineButton2Tag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "BounceBack.html"
     },
     {
@@ -122,12 +117,8 @@
       "frames": 1,
       "swfVersion": 5,
       "scripts": 2,
-      "warnings": [
-        "character type not rendered yet: DefineButton2Tag",
-        "character type not rendered yet: DefineEditTextTag",
-        "character type not rendered yet: DefineTextTag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "degreeRadianConversion.html"
     },
     {
@@ -141,10 +132,8 @@
       "frames": 2,
       "swfVersion": 4,
       "scripts": 12,
-      "warnings": [
-        "character type not rendered yet: DefineButton2Tag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "Delayeddragmenu.html"
     },
     {
@@ -158,11 +147,8 @@
       "frames": 190,
       "swfVersion": 6,
       "scripts": 4,
-      "warnings": [
-        "character type not rendered yet: DefineEditTextTag",
-        "character type not rendered yet: DefineTextTag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "fibonacci_sequence.html"
     },
     {
@@ -206,10 +192,8 @@
       "frames": 1,
       "swfVersion": 5,
       "scripts": 0,
-      "warnings": [
-        "mask layers (clipDepth) not rendered yet"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "golden_ratio.html"
     },
     {
@@ -388,10 +372,8 @@
       "frames": 3,
       "swfVersion": 4,
       "scripts": 7,
-      "warnings": [
-        "character type not rendered yet: DefineButton2Tag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "lines2.html"
     },
     {
@@ -405,10 +387,8 @@
       "frames": 20,
       "swfVersion": 6,
       "scripts": 6,
-      "warnings": [
-        "character type not rendered yet: DefineButton2Tag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "orbit.html"
     },
     {
@@ -452,11 +432,8 @@
       "frames": 3,
       "swfVersion": 4,
       "scripts": 11,
-      "warnings": [
-        "character type not rendered yet: DefineBitsLossless2Tag",
-        "character type not rendered yet: DefineButton2Tag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "PacketSpeed.html"
     },
     {
@@ -485,11 +462,8 @@
       "frames": 100,
       "swfVersion": 4,
       "scripts": 12,
-      "warnings": [
-        "character type not rendered yet: DefineButton2Tag",
-        "character type not rendered yet: DefineTextTag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "random_connections.html"
     },
     {
@@ -533,10 +507,8 @@
       "frames": 1,
       "swfVersion": 6,
       "scripts": 4,
-      "warnings": [
-        "character type not rendered yet: DefineBitsLossless2Tag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "randomxymovement.html"
     },
     {
@@ -550,10 +522,8 @@
       "frames": 1,
       "swfVersion": 4,
       "scripts": 5,
-      "warnings": [
-        "character type not rendered yet: DefineBitsLossless2Tag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "selfduplication-test.html"
     },
     {
@@ -567,10 +537,8 @@
       "frames": 1,
       "swfVersion": 6,
       "scripts": 5,
-      "warnings": [
-        "character type not rendered yet: DefineBitsLossless2Tag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "selfduplication.html"
     },
     {
@@ -1154,11 +1122,8 @@
       "frames": 1,
       "swfVersion": 5,
       "scripts": 0,
-      "warnings": [
-        "character type not rendered yet: DefineEditTextTag",
-        "mask layers (clipDepth) not rendered yet"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "SpectrumAnalyzer.html"
     },
     {
@@ -1412,11 +1377,8 @@
       "frames": 1,
       "swfVersion": 4,
       "scripts": 5,
-      "warnings": [
-        "character type not rendered yet: DefineButton2Tag",
-        "character type not rendered yet: DefineTextTag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "testmovingmovie.html"
     },
     {
@@ -1430,11 +1392,8 @@
       "frames": 1,
       "swfVersion": 5,
       "scripts": 4,
-      "warnings": [
-        "character type not rendered yet: DefineButton2Tag",
-        "character type not rendered yet: DefineTextTag"
-      ],
-      "status": "partial",
+      "warnings": [],
+      "status": "ok",
       "page": "testmovingmovie_flash5.html"
     }
   ],

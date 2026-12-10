@@ -137,6 +137,11 @@ var FlashPlayer = (function () {
     this.shape = key && player.scene.shapes[key] || null;
     this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
     this.ratio = 0;                    // shape tween position, 0..65535
+    this.field = key && player.scene.texts && player.scene.texts[key] || null;   // text field
+    this.button = key && player.scene.buttons && player.scene.buttons[key] || null;
+    this.buttonState = "up";
+    this.parts = null;                 // a button's characters: [{rec, clip}]
+    this.clipDepth = 0;                // > 0: this is a mask over depths up to clipDepth
     this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
     this.frame = -1;                   // 0-based current frame
     this.playing = true;
@@ -193,6 +198,21 @@ var FlashPlayer = (function () {
 
   Clip.prototype.enterFirstFrame = function () {
     if (this.frames) this.gotoFrame(0, true);
+    if (this.button && !this.parts) {
+      var self = this;
+      this.parts = this.button.records.slice().sort(function (a, b) { return a.depth - b.depth; })
+        .map(function (rec) {
+          var c = new Clip(self.player, rec.id, self);
+          c.depth = rec.depth; c.m = rec.m; c.cx = rec.cx || null; c.name = "";
+          if (c.frames) c.gotoFrame(0, true);
+          return { rec: rec, clip: c };
+        });
+    }
+    if (this.field && this.field.var && this.field.text) {
+      // a field shows its initial text by setting its variable, if that is unset
+      var v = this.player.fieldVar(this);
+      if (v && v.owner.vars[v.name] === undefined) v.owner.vars[v.name] = this.field.text;
+    }
     this.player.queue.push({ clip: this, event: "load" });
   };
 
@@ -232,6 +252,7 @@ var FlashPlayer = (function () {
           if (op.m) c.m = op.m;
           if (op.cx) c.cx = op.cx;
           if (op.ratio !== undefined) c.ratio = op.ratio;
+          if (op.clipDepth) c.clipDepth = op.clipDepth;
           this.addChild(c);
           continue;
         }
@@ -532,6 +553,26 @@ var FlashPlayer = (function () {
     var gks = this.globalKeys, ci = this.ci;
     Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
     this.compiled = new Map();
+    this.images = {};
+    Object.keys(scene.bitmaps || {}).forEach(function (id) {
+      var img = new Image();
+      img.src = scene.bitmaps[id];
+      this.images[id] = img;
+    }, this);
+    this.fontFamily = {};
+    Object.keys(scene.fonts || {}).forEach(function (id) {
+      var f = scene.fonts[id], family = "swf-font-" + scene.name + "-" + id;
+      this.fontFamily[id] = (f.woff ? '"' + family + '", ' : "") + (f.name ? '"' + f.name + '", ' : "") + "sans-serif";
+      if (f.woff && window.FontFace && document.fonts) {
+        new FontFace(family, "url(data:font/woff;base64," + f.woff + ")").load()
+          .then(function (face) { document.fonts.add(face); })
+          .catch(function () { /* falls back to the font's name, then sans-serif */ });
+      }
+    }, this);
+    this.focus = null;            // input text field being typed into
+    this.hover = null;            // button under the mouse
+    this.pressed = null;          // button the mouse went down on
+    this.buttonFns = {};
     this.errors = [];             // script errors, for checking a conversion
     this.start = performance.now();
     var dpr = window.devicePixelRatio || 1;
@@ -697,7 +738,7 @@ var FlashPlayer = (function () {
     var box = null, self = this;
     (function walk(c) {
       var wm = c.worldMatrix();
-      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      var b = c.shape || c.morph || c.field ? self.scene.bounds[String(c.id)] : null;
       if (b) {
         [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
           var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
@@ -708,6 +749,9 @@ var FlashPlayer = (function () {
             box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
           }
         });
+      }
+      if (c.parts) {  // a button measures as its current state
+        c.parts.forEach(function (part) { if (part.rec.states.indexOf(c.buttonState) >= 0) walk(part.clip); });
       }
       c.list.forEach(walk);
     })(clip);
@@ -722,19 +766,75 @@ var FlashPlayer = (function () {
   };
 
   Player.prototype.drawClip = function (clip, cx) {
-    var ctx = this.ctx, self = this;
+    var ctx = this.ctx, self = this, maskUntil = 0;
     if (clip.drawing) this.drawCommands(clip.drawing, cx);
     var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
     depths.forEach(function (depth) {
-      var c = clip.list.get(depth), m = c.m;
-      if (!c.visible) return;
-      var ccx = concatCx(c.cx, cx);
-      ctx.save();
-      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      if (c.shape) self.drawShape(c.id, c.shape, ccx);
-      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
-      self.drawClip(c, ccx);
-      ctx.restore();
+      var c = clip.list.get(depth);
+      if (maskUntil && depth > maskUntil) { ctx.restore(); maskUntil = 0; }
+      if (c.clipDepth) {
+        // a mask: not drawn itself; the depths above it, up to clipDepth, show only inside it
+        if (maskUntil) ctx.restore();
+        var outline = new Path2D();
+        self.addOutline(c, ctx.getTransform().multiply(new DOMMatrix(c.m)), outline);
+        ctx.save();
+        self.applyClip(outline);
+        maskUntil = c.clipDepth;
+        return;
+      }
+      self.drawChild(c, cx);
+    });
+    if (maskUntil) ctx.restore();
+  };
+
+  // Clip to a device-space outline while keeping the current transform.
+  Player.prototype.applyClip = function (outline) {
+    var ctx = this.ctx, t = ctx.getTransform();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clip(outline);
+    ctx.setTransform(t);
+  };
+
+  Player.prototype.drawChild = function (c, cx) {
+    if (!c.visible) return;
+    var ctx = this.ctx, m = c.m, self = this;
+    var ccx = concatCx(c.cx, cx);
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (c.shape) this.drawShape(c.id, c.shape, ccx);
+    else if (c.morph) this.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+    else if (c.field) this.drawField(c, ccx);
+    else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(c.buttonState) >= 0) self.drawChild(part.clip, ccx);
+      });
+    }
+    this.drawClip(c, ccx);
+    ctx.restore();
+  };
+
+  // Everything a clip draws, as one device-space outline (for masks and buttons' hit areas).
+  Player.prototype.addOutline = function (c, matrix, out, state) {
+    var self = this;
+    if (c.shape) {
+      c.shape.forEach(function (p, i) {
+        out.addPath(self.path(c.id, i, p.d), p.m ? matrix.multiply(new DOMMatrix(p.m)) : matrix);
+      });
+    } else if (c.morph) {
+      c.morph.forEach(function (p, i) { out.addPath(new Path2D(self.morphD(c.id, i, p, c.ratio / 65535)), matrix); });
+    } else if (c.field) {
+      var b = self.scene.bounds[String(c.id)], r = new Path2D();
+      r.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      out.addPath(r, matrix);
+    } else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(state || c.buttonState) >= 0) {
+          self.addOutline(part.clip, matrix.multiply(new DOMMatrix(part.clip.m)), out);
+        }
+      });
+    }
+    c.list.forEach(function (k) {
+      if (k.visible && !k.clipDepth) self.addOutline(k, matrix.multiply(new DOMMatrix(k.m)), out);
     });
   };
 
@@ -744,17 +844,22 @@ var FlashPlayer = (function () {
 
   // A shape tween: both outlines have the same commands, so blend their numbers.
   var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.morphD = function (id, i, p, t) {
+    var k = "m" + id + ":" + i;
+    var ends = this.paths[k] || (this.paths[k] = {
+      parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+    });
+    var d = ends.parts[0];
+    for (var j = 0; j < ends.a.length; j++) {
+      var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+      d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+    }
+    return d;
+  };
+
   Player.prototype.drawMorph = function (id, morph, t, cx) {
     for (var i = 0; i < morph.length; i++) {
-      var p = morph[i], k = "m" + id + ":" + i;
-      var ends = this.paths[k] || (this.paths[k] = {
-        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
-      });
-      var d = ends.parts[0];
-      for (var j = 0; j < ends.a.length; j++) {
-        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
-        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
-      }
+      var p = morph[i], d = this.morphD(id, i, p, t);
       var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
       var mixRgb = function (v) {
         if (!v) return v;
@@ -771,7 +876,21 @@ var FlashPlayer = (function () {
 
   Player.prototype.drawPath = function (p, path, cx) {
     var ctx = this.ctx;
+    if (p.m) { ctx.save(); ctx.transform(p.m[0], p.m[1], p.m[2], p.m[3], p.m[4], p.m[5]); }
     {
+      if (p.bitmap !== undefined) {
+        var img = this.images[p.bitmap];
+        if (img && img.complete && img.naturalWidth) {
+          var pat = ctx.createPattern(img, "repeat");
+          pat.setTransform(new DOMMatrix(p.bm));
+          ctx.save();
+          ctx.globalAlpha = cx ? Math.max(0, Math.min(1, cx.mult[3] + cx.add[3] / 255)) : 1;
+          ctx.imageSmoothingEnabled = !p.pixelated;
+          ctx.fillStyle = pat;
+          ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+          ctx.restore();
+        }
+      }
       if (p.fill) {
         ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
         ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
@@ -795,6 +914,176 @@ var FlashPlayer = (function () {
         }
       }
     }
+    if (p.m) ctx.restore();
+  };
+
+  // A text field's variable: {owner clip, name}. "name", "/path:name" and "path.name" forms.
+  Player.prototype.fieldVar = function (c) {
+    var s = String(c.field.var), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+    var owner = at < 0 ? c.parent : this.resolve(c.parent, s.slice(0, at) || "/");
+    return owner ? { owner: owner, name: key(owner, at < 0 ? s : s.slice(at + 1)) } : null;
+  };
+
+  Player.prototype.drawField = function (c, cx) {
+    var f = c.field, ctx = this.ctx, b = f.bounds, value;
+    if (f.var) {
+      var v = this.fieldVar(c);
+      value = v ? v.owner.vars[v.name] : undefined;
+    } else {
+      value = c.vars[key(c, "text")];
+      if (value === undefined) value = f.text;
+    }
+    var text = value === undefined || value === null ? "" : String(value);
+    if (f.password) text = text.replace(/./g, "*");
+    var focused = this.focus === c;
+    if (f.html) text = text.replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    var w = b[2] - b[0], h = b[3] - b[1];
+    ctx.save();
+    if (f.border) {
+      ctx.fillStyle = colour("#ffffff", 1, cx); ctx.fillRect(b[0], b[1], w, h);
+      ctx.strokeStyle = colour("#000000", 1, cx); ctx.lineWidth = 1; ctx.strokeRect(b[0], b[1], w, h);
+    }
+    var clip = new Path2D(); clip.rect(b[0], b[1], w, h); ctx.clip(clip);
+    ctx.font = f.size + "px " + (this.fontFamily[f.font] || "sans-serif");
+    ctx.fillStyle = colour(f.color.slice(0, 3), f.color[3] / 255, cx);
+    ctx.textBaseline = "alphabetic";
+    var inner = w - 4 - f.margin[0] - f.margin[1], lines = [];
+    text.split(/\r\n|\r|\n/).forEach(function (para, i) {
+      if (!f.multiline && i > 0) { lines[lines.length - 1] += " " + para; return; }
+      if (!f.wrap) { lines.push(para); return; }
+      var line = "";
+      para.split(/(\s+)/).forEach(function (word) {
+        if (line && ctx.measureText(line + word).width > inner && word.trim()) { lines.push(line.replace(/\s+$/, "")); line = word.replace(/^\s+/, ""); }
+        else line += word;
+      });
+      lines.push(line);
+    });
+    var lineHeight = f.size * 1.15 + f.leading, y = b[1] + 2 + f.size * 0.9;
+    lines.forEach(function (line, i) {
+      var lw = ctx.measureText(line).width, x = b[0] + 2 + f.margin[0];
+      if (f.align === 1) x = b[2] - 2 - f.margin[1] - lw;
+      else if (f.align === 2) x = b[0] + 2 + f.margin[0] + (inner - lw) / 2;
+      ctx.fillText(line, x, y);
+      // a blinking caret after the text of a focused input field
+      if (focused && i === lines.length - 1 && Math.floor(performance.now() / 530) % 2 === 0) {
+        ctx.fillRect(x + lw + 1, y - f.size * 0.85, 1, f.size);
+      }
+      y += lineHeight;
+    });
+    ctx.restore();
+  };
+
+  /* input text fields */
+
+  Player.prototype.fieldAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var found = null, self = this;
+    (function search(clip, matrix) {
+      clip.list.forEach(function (c) {
+        if (!c.visible || c.removed || c.clipDepth) return;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.field && c.field.input) {
+          var area = new Path2D();
+          self.addOutline(c, m, area);
+          if (probe.isPointInPath(area, x, y)) found = c;
+        }
+        search(c, m);
+      });
+    })(this.root, new DOMMatrix());
+    return found;
+  };
+
+  // The variable a field shows: {owner, name}; a field with none keeps its own "text".
+  Player.prototype.fieldTarget = function (c) {
+    return c.field.var ? this.fieldVar(c) : { owner: c, name: key(c, "text") };
+  };
+
+  // Typing goes through a hidden textarea, so keyboards on phones and input methods work.
+  Player.prototype.focusField = function (c) {
+    this.focus = c || null;
+    var ta = this.textInput, self = this;
+    if (!c) { if (ta && document.activeElement === ta) ta.blur(); return; }
+    if (!ta) {
+      ta = this.textInput = document.createElement("textarea");
+      ta.setAttribute("aria-label", "Text field");
+      ta.setAttribute("autocomplete", "off");
+      ta.spellcheck = false;
+      ta.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;resize:none;";
+      document.body.appendChild(ta);
+      ta.addEventListener("input", function () {
+        var t = self.focus && self.fieldTarget(self.focus);
+        if (t) t.owner.vars[t.name] = ta.value.replace(/\r?\n/g, "\r");
+      });
+      ta.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !(self.focus && self.focus.field.multiline)) e.preventDefault();
+      });
+      ta.addEventListener("blur", function () { self.focus = null; });
+    }
+    var t = this.fieldTarget(c), v = t ? t.owner.vars[t.name] : "";
+    ta.value = v === undefined || v === null ? "" : String(v).replace(/\r/g, "\n");
+    ta.maxLength = c.field.maxLength || 524288;
+    var r = this.canvas.getBoundingClientRect();
+    ta.style.left = r.left + "px"; ta.style.top = r.top + "px";
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+
+  /* buttons */
+
+  // The topmost button whose hit area is under (x, y), in stage coordinates.
+  Player.prototype.buttonAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var self = this;
+    function search(clip, matrix) {
+      var depths = Array.from(clip.list.keys()).sort(function (a, b) { return b - a; });
+      for (var i = 0; i < depths.length; i++) {
+        var c = clip.list.get(depths[i]);
+        if (!c.visible || c.removed || c.clipDepth) continue;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.parts) {
+          var area = new Path2D();
+          self.addOutline(c, m, area, "hit");
+          if (probe.isPointInPath(area, x, y)) return c;
+        } else {
+          var found = search(c, m);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    return search(this.root, new DOMMatrix());
+  };
+
+  Player.prototype.fireButton = function (b, event) {
+    if (!event || !b.button.events[event]) return;
+    var fns = this.buttonFns[b.id] || (this.buttonFns[b.id] = this.compileEvents(b.button.events));
+    // a button's handlers run in the timeline that holds the button
+    this.run(b.parent, fns[event]);
+  };
+
+  Player.prototype.pointer = function (type) {
+    var hit = this.buttonAt(this.mouse.x, this.mouse.y), was = this.hover, pressed = this.pressed;
+    if (was && was.removed) was = this.hover = null;
+    if (pressed && pressed.removed) pressed = this.pressed = null;
+    if (hit !== was) {
+      if (was) { was.buttonState = "up"; this.fireButton(was, pressed === was ? "dragOut" : pressed ? null : "rollOut"); }
+      if (hit) {
+        hit.buttonState = pressed === hit ? "down" : pressed ? "up" : "over";
+        this.fireButton(hit, pressed === hit ? "dragOver" : pressed ? null : "rollOver");
+      }
+      this.hover = hit;
+    }
+    if (type === "down" && !hit) this.focusField(this.fieldAt(this.mouse.x, this.mouse.y));
+    var overField = !hit && this.fieldAt(this.mouse.x, this.mouse.y);
+    if (type === "down" && hit) { this.pressed = hit; hit.buttonState = "down"; this.fireButton(hit, "press"); }
+    if (type === "up" && pressed) {
+      this.pressed = null;
+      if (hit === pressed) { pressed.buttonState = "over"; this.fireButton(pressed, "release"); }
+      else { pressed.buttonState = "up"; this.fireButton(pressed, "releaseOutside"); }
+    }
+    this.canvas.style.cursor = hit ? "pointer" : overField ? "text" : "";
+    this.flush();
   };
 
   // Drawing API: strokes are drawn as they go, fills close on endFill.
@@ -881,7 +1170,12 @@ var FlashPlayer = (function () {
       mbord: function (s) { return String(s).charCodeAt(0); },
       mblength: function (s) { return String(s).length; },
       mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
-      getURL: function (url, win) { window.open(url, win || "_self"); },
+      // Links to the web open in a new tab; relative ones (files next to the old SWF) are gone.
+      getURL: function (url) {
+        var u = String(url);
+        if (/^https?:\/\//i.test(u)) window.open(u, "_blank", "noopener");
+        else console.warn("getURL(" + u + "): not available in this conversion");
+      },
       fscommand: function () {},
       play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
       gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
@@ -947,14 +1241,18 @@ var FlashPlayer = (function () {
       pos(e);
       if (player.drag) player.updateDrag();
       player.root.dispatch("mouseMove"); player.flush();
+      player.pointer("move");
     });
     canvas.addEventListener("mousedown", function (e) {
+      e.preventDefault(); // keep focus where the player puts it (a text field), and no text selection
       pos(e); player.mouse.down = true;
       player.root.dispatch("mouseDown"); player.flush();
+      player.pointer("down");
     });
     window.addEventListener("mouseup", function (e) {
       pos(e); player.mouse.down = false;
       player.root.dispatch("mouseUp"); player.flush();
+      player.pointer("up");
     });
     window.addEventListener("keydown", function (e) {
       player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
@@ -1002,7 +1300,7 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"golden_ratio2","version":5,"width":600.0,"height":600.0,"fps":32.0,"bg":"#ffffff","shapes":{"1":[{"d":"M1.05 -1.05 L1.5 0.0 1.05 1.05 0.0 1.5 -1.05 1.05 -1.5 0.0 -1.05 -1.05 0.0 -1.5 1.05 -1.05","fill":"#8c0325","fillAlpha":0.2,"evenodd":true},{"d":"M1.05 -1.05 L1.5 0.0 1.05 1.05 0.0 1.5 -1.05 1.05 -1.5 0.0 -1.05 -1.05 0.0 -1.5 1.05 -1.05 Z","stroke":"#8c0325","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}]},"morphs":{},"bounds":{"1":[-1.5,-1.5,1.5,1.5]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]]},"labels":{},"root":[[{"op":"place","depth":1,"id":2,"m":[1,0,0,1,509.9,428.65]},{"op":"place","depth":3,"id":2,"m":[1,0,0,1,426.7,474.4]},{"op":"place","depth":5,"id":2,"m":[1,0,0,1,300.0,564.6]},{"op":"place","depth":7,"id":2,"m":[1,0,0,1,210.75,515.55]},{"op":"place","depth":9,"id":2,"m":[1,0,0,1,155.2,444.85]},{"op":"place","depth":11,"id":2,"m":[1,0,0,1,50.55,339.55]},{"op":"place","depth":13,"id":2,"m":[1,0,0,1,84.95,248.4]},{"op":"place","depth":15,"id":2,"m":[1,0,0,1,124.55,94.6]},{"op":"place","depth":17,"id":2,"m":[1,0,0,1,225.95,72.05]},{"op":"place","depth":19,"id":2,"m":[1,0,0,1,316.5,90.55]},{"op":"place","depth":21,"id":2,"m":[1,0,0,1,468.05,103.3]},{"op":"place","depth":23,"id":2,"m":[1,0,0,1,502.4,196.95]},{"op":"place","depth":25,"id":2,"m":[1,0,0,1,572.15,343.1]},{"op":"place","depth":27,"id":2,"m":[1,0,0,1,499.05,284.35]},{"op":"place","depth":29,"id":2,"m":[1,0,0,1,468.55,354.75]},{"op":"place","depth":31,"id":2,"m":[1,0,0,1,421.7,403.95]},{"op":"place","depth":33,"id":2,"m":[1,0,0,1,344.3,484.6]},{"op":"place","depth":35,"id":2,"m":[1,0,0,1,273.3,468.45]},{"op":"place","depth":37,"id":2,"m":[1,0,0,1,220.5,429.75]},{"op":"place","depth":39,"id":2,"m":[1,0,0,1,132.7,369.3]},{"op":"place","depth":41,"id":2,"m":[1,0,0,1,136.3,300.0]},{"op":"place","depth":43,"id":2,"m":[1,0,0,1,142.55,185.6]},{"op":"place","depth":45,"id":2,"m":[1,0,0,1,209.25,151.85]},{"op":"place","depth":47,"id":2,"m":[1,0,0,1,275.6,145.75]},{"op":"place","depth":49,"id":2,"m":[1,0,0,1,384.15,134.9]},{"op":"place","depth":51,"id":2,"m":[1,0,0,1,427.15,191.45]},{"op":"place","depth":53,"id":2,"m":[1,0,0,1,440.9,254.25]},{"op":"place","depth":55,"id":2,"m":[1,0,0,1,429.25,310.2]},{"op":"place","depth":57,"id":2,"m":[1,0,0,1,363.7,425.0]},{"op":"place","depth":59,"id":2,"m":[1,0,0,1,309.65,422.75]},{"op":"place","depth":61,"id":2,"m":[1,0,0,1,266.3,403.8]},{"op":"place","depth":63,"id":2,"m":[1,0,0,1,192.35,378.25]},{"op":"place","depth":65,"id":2,"m":[1,0,0,1,186.25,327.3]},{"op":"place","depth":67,"id":2,"m":[1,0,0,1,166.85,244.85]},{"op":"place","depth":69,"id":2,"m":[1,0,0,1,210.65,210.65]},{"op":"place","depth":71,"id":2,"m":[1,0,0,1,257.35,196.95]},{"op":"place","depth":73,"id":2,"m":[1,0,0,1,300.0,199.3]},{"op":"place","depth":75,"id":2,"m":[1,0,0,1,331.9,167.2]},{"op":"place","depth":77,"id":2,"m":[1,0,0,1,370.55,202.9]},{"op":"place","depth":79,"id":2,"m":[1,0,0,1,391.25,244.15]},{"op":"place","depth":81,"id":2,"m":[1,0,0,1,394.85,285.0]},{"op":"place","depth":83,"id":2,"m":[1,0,0,1,401.75,351.85]},{"op":"place","depth":85,"id":2,"m":[1,0,0,1,366.8,378.25]},{"op":"place","depth":87,"id":2,"m":[1,0,0,1,328.15,386.6]},{"op":"place","depth":89,"id":2,"m":[1,0,0,1,293.8,379.45]},{"op":"place","depth":91,"id":2,"m":[1,0,0,1,268.15,362.55]},{"op":"place","depth":93,"id":2,"m":[1,0,0,1,251.9,341.15]},{"op":"place","depth":95,"id":2,"m":[1,0,0,1,236.1,374.85]},{"op":"place","depth":97,"id":2,"m":[1,0,0,1,223.2,339.15]},{"op":"place","depth":99,"id":2,"m":[1,0,0,1,196.35,283.6]},{"op":"place","depth":101,"id":2,"m":[1,0,0,1,220.25,251.15]},{"op":"place","depth":103,"id":2,"m":[1,0,0,1,251.95,233.9]},{"op":"place","depth":105,"id":2,"m":[1,0,0,1,283.2,230.1]},{"op":"place","depth":107,"id":2,"m":[1,0,0,1,333.9,218.15]},{"op":"place","depth":109,"id":2,"m":[1,0,0,1,354.9,245.15]},{"op":"place","depth":111,"id":2,"m":[1,0,0,1,363.35,273.75]},{"op":"place","depth":113,"id":2,"m":[1,0,0,1,381.6,319.65]},{"op":"place","depth":115,"id":2,"m":[1,0,0,1,359.65,343.35]},{"op":"place","depth":117,"id":2,"m":[1,0,0,1,334.4,356.1]},{"op":"place","depth":119,"id":2,"m":[1,0,0,1,309.25,358.5]},{"op":"place","depth":121,"id":2,"m":[1,0,0,1,287.9,350.55]},{"op":"place","depth":123,"id":2,"m":[1,0,0,1,273.05,337.1]},{"op":"place","depth":125,"id":2,"m":[1,0,0,1,246.55,317.4]},{"op":"place","depth":127,"id":2,"m":[1,0,0,1,224.6,305.95]},{"op":"place","depth":129,"id":2,"m":[1,0,0,1,236.2,279.3]},{"op":"place","depth":131,"id":2,"m":[1,0,0,1,253.85,260.65]},{"op":"place","depth":133,"id":2,"m":[1,0,0,1,275.8,252.5]},{"op":"place","depth":135,"id":2,"m":[1,0,0,1,296.3,253.15]},{"op":"place","depth":137,"id":2,"m":[1,0,0,1,310.1,236.25]},{"op":"place","depth":139,"id":2,"m":[1,0,0,1,330.15,250.75]},{"op":"place","depth":141,"id":2,"m":[1,0,0,1,341.0,270.25]},{"op":"place","depth":143,"id":2,"m":[1,0,0,1,362.05,300.0]},{"op":"place","depth":145,"id":2,"m":[1,0,0,1,350.6,320.95]},{"op":"place","depth":147,"id":2,"m":[1,0,0,1,334.1,334.1]},{"op":"place","depth":149,"id":2,"m":[1,0,0,1,316.4,339.5]},{"op":"place","depth":151,"id":2,"m":[1,0,0,1,300.0,338.85]},{"op":"place","depth":153,"id":2,"m":[1,0,0,1,286.85,331.75]},{"op":"place","depth":155,"id":2,"m":[1,0,0,1,265.0,321.5]},{"op":"place","depth":157,"id":2,"m":[1,0,0,1,250.75,296.15]},{"op":"place","depth":159,"id":2,"m":[1,0,0,1,261.05,280.15]},{"op":"place","depth":161,"id":2,"m":[1,0,0,1,274.3,269.9]},{"op":"place","depth":163,"id":2,"m":[1,0,0,1,289.1,266.45]},{"op":"place","depth":165,"id":2,"m":[1,0,0,1,312.95,260.2]},{"op":"place","depth":167,"id":2,"m":[1,0,0,1,324.7,271.1]},{"op":"place","depth":169,"id":2,"m":[1,0,0,1,343.55,289.55]},{"op":"place","depth":171,"id":2,"m":[1,0,0,1,339.85,306.3]},{"op":"place","depth":173,"id":2,"m":[1,0,0,1,330.9,318.9]},{"op":"place","depth":175,"id":2,"m":[1,0,0,1,318.7,325.7]},{"op":"place","depth":177,"id":2,"m":[1,0,0,1,306.55,327.3]},{"op":"place","depth":179,"id":2,"m":[1,0,0,1,296.05,324.95]},{"op":"place","depth":181,"id":2,"m":[1,0,0,1,278.65,321.4]},{"op":"place","depth":183,"id":2,"m":[1,0,0,1,263.35,305.8]},{"op":"place","depth":185,"id":2,"m":[1,0,0,1,268.3,292.4]},{"op":"place","depth":187,"id":2,"m":[1,0,0,1,276.75,283.1]},{"op":"place","depth":189,"id":2,"m":[1,0,0,1,286.55,278.1]},{"op":"place","depth":191,"id":2,"m":[1,0,0,1,296.4,277.3]},{"op":"place","depth":193,"id":2,"m":[1,0,0,1,302.4,269.1]},{"op":"place","depth":195,"id":2,"m":[1,0,0,1,312.45,275.6]},{"op":"place","depth":197,"id":2,"m":[1,0,0,1,329.85,284.85]},{"op":"place","depth":199,"id":2,"m":[1,0,0,1,329.4,297.7]},{"op":"place","depth":201,"id":2,"m":[1,0,0,1,324.95,308.1]},{"op":"place","depth":203,"id":2,"m":[1,0,0,1,317.95,315.35]},{"op":"place","depth":205,"id":2,"m":[1,0,0,1,309.35,318.3]},{"op":"place","depth":207,"id":2,"m":[1,0,0,1,301.45,317.9]},{"op":"place","depth":209,"id":2,"m":[1,0,0,1,288.3,319.1]},{"op":"place","depth":211,"id":2,"m":[1,0,0,1,275.25,310.25]},{"op":"place","depth":213,"id":2,"m":[1,0,0,1,275.85,300.0]},{"op":"place","depth":215,"id":2,"m":[1,0,0,1,280.5,291.9]},{"op":"place","depth":217,"id":2,"m":[1,0,0,1,287.0,287.0]},{"op":"place","depth":219,"id":2,"m":[1,0,0,1,293.8,285.05]},{"op":"place","depth":221,"id":2,"m":[1,0,0,1,304.7,280.6]},{"op":"place","depth":223,"id":2,"m":[1,0,0,1,318.8,283.95]},{"op":"place","depth":225,"id":2,"m":[1,0,0,1,320.7,293.3]},{"op":"place","depth":227,"id":2,"m":[1,0,0,1,318.9,301.5]},{"op":"place","depth":229,"id":2,"m":[1,0,0,1,314.8,307.55]},{"op":"place","depth":231,"id":2,"m":[1,0,0,1,309.6,311.25]},{"op":"place","depth":233,"id":2,"m":[1,0,0,1,304.0,312.25]},{"op":"place","depth":235,"id":2,"m":[1,0,0,1,295.15,315.05]},{"op":"place","depth":237,"id":2,"m":[1,0,0,1,284.3,311.45]},{"op":"place","depth":239,"id":2,"m":[1,0,0,1,283.45,304.0]},{"op":"place","depth":241,"id":2,"m":[1,0,0,1,285.1,297.65]},{"op":"place","depth":243,"id":2,"m":[1,0,0,1,288.7,293.05]},{"op":"place","depth":245,"id":2,"m":[1,0,0,1,293.25,290.7]},{"op":"place","depth":247,"id":2,"m":[1,0,0,1,300.0,285.6]},{"op":"place","depth":249,"id":2,"m":[1,0,0,1,310.25,285.9]},{"op":"place","depth":251,"id":2,"m":[1,0,0,1,313.2,291.9]},{"op":"place","depth":253,"id":2,"m":[1,0,0,1,313.5,297.9]},{"op":"place","depth":255,"id":2,"m":[1,0,0,1,311.5,302.8]},{"op":"place","depth":257,"id":2,"m":[1,0,0,1,308.4,306.1]},{"op":"place","depth":259,"id":2,"m":[1,0,0,1,304.85,307.9]},{"op":"place","depth":261,"id":2,"m":[1,0,0,1,299.15,311.2]},{"op":"place","depth":263,"id":2,"m":[1,0,0,1,290.9,310.7]},{"op":"place","depth":265,"id":2,"m":[1,0,0,1,289.15,305.55]},{"op":"place","depth":267,"id":2,"m":[1,0,0,1,289.4,300.85]},{"op":"place","depth":269,"id":2,"m":[1,0,0,1,291.05,297.1]},{"op":"place","depth":271,"id":2,"m":[1,0,0,1,293.6,294.55]},{"op":"place","depth":273,"id":2,"m":[1,0,0,1,297.65,290.2]},{"op":"place","depth":275,"id":2,"m":[1,0,0,1,304.8,288.45]},{"op":"place","depth":277,"id":2,"m":[1,0,0,1,307.75,292.3]},{"op":"place","depth":279,"id":2,"m":[1,0,0,1,308.9,296.3]},{"op":"place","depth":281,"id":2,"m":[1,0,0,1,308.7,300.0]},{"op":"place","depth":283,"id":2,"m":[1,0,0,1,306.9,302.85]},{"op":"place","depth":285,"id":2,"m":[1,0,0,1,304.75,304.75]},{"op":"place","depth":287,"id":2,"m":[1,0,0,1,301.3,308.1]},{"op":"place","depth":289,"id":2,"m":[1,0,0,1,295.5,308.8]},{"op":"place","depth":291,"id":2,"m":[1,0,0,1,293.25,305.8]},{"op":"place","depth":293,"id":2,"m":[1,0,0,1,292.7,302.4]},{"op":"place","depth":295,"id":2,"m":[1,0,0,1,293.2,299.5]},{"op":"place","depth":297,"id":2,"m":[1,0,0,1,294.4,297.15]},{"op":"place","depth":299,"id":2,"m":[1,0,0,1,296.75,293.55]},{"op":"place","depth":301,"id":2,"m":[1,0,0,1,301.45,291.0]},{"op":"place","depth":303,"id":2,"m":[1,0,0,1,304.15,293.25]},{"op":"place","depth":305,"id":2,"m":[1,0,0,1,305.65,295.95]},{"op":"place","depth":307,"id":2,"m":[1,0,0,1,306.25,298.55]},{"op":"place","depth":309,"id":2,"m":[1,0,0,1,305.95,301.0]},{"op":"place","depth":311,"id":2,"m":[1,0,0,1,304.6,302.85]},{"op":"place","depth":313,"id":2,"m":[1,0,0,1,302.4,305.75]},{"op":"place","depth":315,"id":2,"m":[1,0,0,1,298.35,306.9]},{"op":"place","depth":317,"id":2,"m":[1,0,0,1,296.2,305.25]},{"op":"place","depth":319,"id":2,"m":[1,0,0,1,294.85,303.2]},{"op":"place","depth":321,"id":2,"m":[1,0,0,1,300.0,305.8]},{"op":"place","depth":323,"id":2,"m":[1,0,0,1,298.05,304.7]},{"op":"place","depth":325,"id":2,"m":[1,0,0,1,296.8,303.25]},{"op":"place","depth":327,"id":2,"m":[1,0,0,1,294.55,300.85]},{"op":"place","depth":329,"id":2,"m":[1,0,0,1,295.3,298.85]},{"op":"place","depth":331,"id":2,"m":[1,0,0,1,296.2,295.5]},{"op":"place","depth":333,"id":2,"m":[1,0,0,1,299.5,293.45]},{"op":"place","depth":335,"id":2,"m":[1,0,0,1,301.9,294.2]},{"op":"place","depth":337,"id":2,"m":[1,0,0,1,303.7,295.7]},{"op":"place","depth":339,"id":2,"m":[1,0,0,1,304.4,297.75]},{"op":"place","depth":341,"id":2,"m":[1,0,0,1,304.5,299.65]},{"op":"place","depth":343,"id":2,"m":[1,0,0,1,304.0,301.3]},{"op":"place","depth":345,"id":2,"m":[1,0,0,1,302.8,303.9]},{"op":"place","depth":347,"id":2,"m":[1,0,0,1,301.0,304.25]},{"op":"place","depth":349,"id":2,"m":[1,0,0,1,299.35,304.0]},{"op":"place","depth":351,"id":2,"m":[1,0,0,1,298.25,302.95]},{"op":"place","depth":353,"id":2,"m":[1,0,0,1,296.1,301.6]},{"op":"place","depth":355,"id":2,"m":[1,0,0,1,296.2,300.0]},{"op":"place","depth":357,"id":2,"m":[1,0,0,1,296.45,297.4]},{"op":"place","depth":359,"id":2,"m":[1,0,0,1,298.4,295.05]},{"op":"place","depth":361,"id":2,"m":[1,0,0,1,300.35,295.35]},{"op":"place","depth":363,"id":2,"m":[1,0,0,1,301.95,296.2]},{"op":"place","depth":365,"id":2,"m":[1,0,0,1,303.0,297.45]},{"op":"place","depth":367,"id":2,"m":[1,0,0,1,303.15,299.0]},{"op":"place","depth":369,"id":2,"m":[1,0,0,1,302.8,302.4]},{"op":"place","depth":371,"id":2,"m":[1,0,0,1,301.4,302.75]},{"op":"place","depth":373,"id":2,"m":[1,0,0,1,300.2,302.6]},{"op":"place","depth":375,"id":2,"m":[1,0,0,1,297.7,301.7]},{"op":"place","depth":377,"id":2,"m":[1,0,0,1,297.1,298.8]},{"op":"place","depth":379,"id":2,"m":[1,0,0,1,297.9,296.5]},{"op":"place","depth":381,"id":2,"m":[1,0,0,1,299.45,296.5]},{"op":"place","depth":383,"id":2,"m":[1,0,0,1,300.7,297.15]},{"op":"place","depth":385,"id":2,"m":[1,0,0,1,301.45,298.0]},{"op":"place","depth":387,"id":2,"m":[1,0,0,1,301.75,298.95]},{"op":"place","depth":389,"id":2,"m":[1,0,0,1,302.75,300.2]},{"op":"place","depth":391,"id":2,"m":[1,0,0,1,302.05,301.05]},{"op":"place","depth":393,"id":2,"m":[1,0,0,1,301.2,301.4]},{"op":"place","depth":395,"id":2,"m":[1,0,0,1,299.35,302.0]},{"op":"place","depth":397,"id":2,"m":[1,0,0,1,297.7,300.55]},{"op":"place","depth":399,"id":2,"m":[1,0,0,1,298.15,298.15]},{"op":"place","depth":401,"id":2,"m":[1,0,0,1,299.15,297.95]},{"op":"place","depth":403,"id":2,"m":[1,0,0,1,300.0,298.3]},{"op":"place","depth":405,"id":2,"m":[1,0,0,1,300.5,298.8]},{"op":"place","depth":407,"id":2,"m":[1,0,0,1,301.55,299.8]},{"op":"place","depth":409,"id":2,"m":[1,0,0,1,301.2,300.3]},{"op":"place","depth":411,"id":2,"m":[1,0,0,1,300.45,301.35]},{"op":"place","depth":413,"id":2,"m":[1,0,0,1,298.95,301.25]},{"op":"place","depth":415,"id":2,"m":[1,0,0,1,298.15,299.7]},{"op":"place","depth":417,"id":2,"m":[1,0,0,1,298.8,299.25]},{"op":"place","depth":419,"id":2,"m":[1,0,0,1,298.9,300.1]},{"op":"place","depth":421,"id":2,"m":[1,0,0,1,299.3,299.0]}]],"warnings":[]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"golden_ratio2","version":5,"width":600.0,"height":600.0,"fps":32.0,"bg":"#ffffff","shapes":{"1":[{"d":"M1.05 -1.05 L1.5 0.0 1.05 1.05 0.0 1.5 -1.05 1.05 -1.5 0.0 -1.05 -1.05 0.0 -1.5 1.05 -1.05","fill":"#8c0325","fillAlpha":0.2,"evenodd":true},{"d":"M1.05 -1.05 L1.5 0.0 1.05 1.05 0.0 1.5 -1.05 1.05 -1.5 0.0 -1.05 -1.05 0.0 -1.5 1.05 -1.05 Z","stroke":"#8c0325","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round","hairline":true}]},"morphs":{},"bounds":{"1":[-1.5,-1.5,1.5,1.5]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]]},"labels":{},"root":[[{"op":"place","depth":1,"id":2,"m":[1,0,0,1,509.9,428.65]},{"op":"place","depth":3,"id":2,"m":[1,0,0,1,426.7,474.4]},{"op":"place","depth":5,"id":2,"m":[1,0,0,1,300.0,564.6]},{"op":"place","depth":7,"id":2,"m":[1,0,0,1,210.75,515.55]},{"op":"place","depth":9,"id":2,"m":[1,0,0,1,155.2,444.85]},{"op":"place","depth":11,"id":2,"m":[1,0,0,1,50.55,339.55]},{"op":"place","depth":13,"id":2,"m":[1,0,0,1,84.95,248.4]},{"op":"place","depth":15,"id":2,"m":[1,0,0,1,124.55,94.6]},{"op":"place","depth":17,"id":2,"m":[1,0,0,1,225.95,72.05]},{"op":"place","depth":19,"id":2,"m":[1,0,0,1,316.5,90.55]},{"op":"place","depth":21,"id":2,"m":[1,0,0,1,468.05,103.3]},{"op":"place","depth":23,"id":2,"m":[1,0,0,1,502.4,196.95]},{"op":"place","depth":25,"id":2,"m":[1,0,0,1,572.15,343.1]},{"op":"place","depth":27,"id":2,"m":[1,0,0,1,499.05,284.35]},{"op":"place","depth":29,"id":2,"m":[1,0,0,1,468.55,354.75]},{"op":"place","depth":31,"id":2,"m":[1,0,0,1,421.7,403.95]},{"op":"place","depth":33,"id":2,"m":[1,0,0,1,344.3,484.6]},{"op":"place","depth":35,"id":2,"m":[1,0,0,1,273.3,468.45]},{"op":"place","depth":37,"id":2,"m":[1,0,0,1,220.5,429.75]},{"op":"place","depth":39,"id":2,"m":[1,0,0,1,132.7,369.3]},{"op":"place","depth":41,"id":2,"m":[1,0,0,1,136.3,300.0]},{"op":"place","depth":43,"id":2,"m":[1,0,0,1,142.55,185.6]},{"op":"place","depth":45,"id":2,"m":[1,0,0,1,209.25,151.85]},{"op":"place","depth":47,"id":2,"m":[1,0,0,1,275.6,145.75]},{"op":"place","depth":49,"id":2,"m":[1,0,0,1,384.15,134.9]},{"op":"place","depth":51,"id":2,"m":[1,0,0,1,427.15,191.45]},{"op":"place","depth":53,"id":2,"m":[1,0,0,1,440.9,254.25]},{"op":"place","depth":55,"id":2,"m":[1,0,0,1,429.25,310.2]},{"op":"place","depth":57,"id":2,"m":[1,0,0,1,363.7,425.0]},{"op":"place","depth":59,"id":2,"m":[1,0,0,1,309.65,422.75]},{"op":"place","depth":61,"id":2,"m":[1,0,0,1,266.3,403.8]},{"op":"place","depth":63,"id":2,"m":[1,0,0,1,192.35,378.25]},{"op":"place","depth":65,"id":2,"m":[1,0,0,1,186.25,327.3]},{"op":"place","depth":67,"id":2,"m":[1,0,0,1,166.85,244.85]},{"op":"place","depth":69,"id":2,"m":[1,0,0,1,210.65,210.65]},{"op":"place","depth":71,"id":2,"m":[1,0,0,1,257.35,196.95]},{"op":"place","depth":73,"id":2,"m":[1,0,0,1,300.0,199.3]},{"op":"place","depth":75,"id":2,"m":[1,0,0,1,331.9,167.2]},{"op":"place","depth":77,"id":2,"m":[1,0,0,1,370.55,202.9]},{"op":"place","depth":79,"id":2,"m":[1,0,0,1,391.25,244.15]},{"op":"place","depth":81,"id":2,"m":[1,0,0,1,394.85,285.0]},{"op":"place","depth":83,"id":2,"m":[1,0,0,1,401.75,351.85]},{"op":"place","depth":85,"id":2,"m":[1,0,0,1,366.8,378.25]},{"op":"place","depth":87,"id":2,"m":[1,0,0,1,328.15,386.6]},{"op":"place","depth":89,"id":2,"m":[1,0,0,1,293.8,379.45]},{"op":"place","depth":91,"id":2,"m":[1,0,0,1,268.15,362.55]},{"op":"place","depth":93,"id":2,"m":[1,0,0,1,251.9,341.15]},{"op":"place","depth":95,"id":2,"m":[1,0,0,1,236.1,374.85]},{"op":"place","depth":97,"id":2,"m":[1,0,0,1,223.2,339.15]},{"op":"place","depth":99,"id":2,"m":[1,0,0,1,196.35,283.6]},{"op":"place","depth":101,"id":2,"m":[1,0,0,1,220.25,251.15]},{"op":"place","depth":103,"id":2,"m":[1,0,0,1,251.95,233.9]},{"op":"place","depth":105,"id":2,"m":[1,0,0,1,283.2,230.1]},{"op":"place","depth":107,"id":2,"m":[1,0,0,1,333.9,218.15]},{"op":"place","depth":109,"id":2,"m":[1,0,0,1,354.9,245.15]},{"op":"place","depth":111,"id":2,"m":[1,0,0,1,363.35,273.75]},{"op":"place","depth":113,"id":2,"m":[1,0,0,1,381.6,319.65]},{"op":"place","depth":115,"id":2,"m":[1,0,0,1,359.65,343.35]},{"op":"place","depth":117,"id":2,"m":[1,0,0,1,334.4,356.1]},{"op":"place","depth":119,"id":2,"m":[1,0,0,1,309.25,358.5]},{"op":"place","depth":121,"id":2,"m":[1,0,0,1,287.9,350.55]},{"op":"place","depth":123,"id":2,"m":[1,0,0,1,273.05,337.1]},{"op":"place","depth":125,"id":2,"m":[1,0,0,1,246.55,317.4]},{"op":"place","depth":127,"id":2,"m":[1,0,0,1,224.6,305.95]},{"op":"place","depth":129,"id":2,"m":[1,0,0,1,236.2,279.3]},{"op":"place","depth":131,"id":2,"m":[1,0,0,1,253.85,260.65]},{"op":"place","depth":133,"id":2,"m":[1,0,0,1,275.8,252.5]},{"op":"place","depth":135,"id":2,"m":[1,0,0,1,296.3,253.15]},{"op":"place","depth":137,"id":2,"m":[1,0,0,1,310.1,236.25]},{"op":"place","depth":139,"id":2,"m":[1,0,0,1,330.15,250.75]},{"op":"place","depth":141,"id":2,"m":[1,0,0,1,341.0,270.25]},{"op":"place","depth":143,"id":2,"m":[1,0,0,1,362.05,300.0]},{"op":"place","depth":145,"id":2,"m":[1,0,0,1,350.6,320.95]},{"op":"place","depth":147,"id":2,"m":[1,0,0,1,334.1,334.1]},{"op":"place","depth":149,"id":2,"m":[1,0,0,1,316.4,339.5]},{"op":"place","depth":151,"id":2,"m":[1,0,0,1,300.0,338.85]},{"op":"place","depth":153,"id":2,"m":[1,0,0,1,286.85,331.75]},{"op":"place","depth":155,"id":2,"m":[1,0,0,1,265.0,321.5]},{"op":"place","depth":157,"id":2,"m":[1,0,0,1,250.75,296.15]},{"op":"place","depth":159,"id":2,"m":[1,0,0,1,261.05,280.15]},{"op":"place","depth":161,"id":2,"m":[1,0,0,1,274.3,269.9]},{"op":"place","depth":163,"id":2,"m":[1,0,0,1,289.1,266.45]},{"op":"place","depth":165,"id":2,"m":[1,0,0,1,312.95,260.2]},{"op":"place","depth":167,"id":2,"m":[1,0,0,1,324.7,271.1]},{"op":"place","depth":169,"id":2,"m":[1,0,0,1,343.55,289.55]},{"op":"place","depth":171,"id":2,"m":[1,0,0,1,339.85,306.3]},{"op":"place","depth":173,"id":2,"m":[1,0,0,1,330.9,318.9]},{"op":"place","depth":175,"id":2,"m":[1,0,0,1,318.7,325.7]},{"op":"place","depth":177,"id":2,"m":[1,0,0,1,306.55,327.3]},{"op":"place","depth":179,"id":2,"m":[1,0,0,1,296.05,324.95]},{"op":"place","depth":181,"id":2,"m":[1,0,0,1,278.65,321.4]},{"op":"place","depth":183,"id":2,"m":[1,0,0,1,263.35,305.8]},{"op":"place","depth":185,"id":2,"m":[1,0,0,1,268.3,292.4]},{"op":"place","depth":187,"id":2,"m":[1,0,0,1,276.75,283.1]},{"op":"place","depth":189,"id":2,"m":[1,0,0,1,286.55,278.1]},{"op":"place","depth":191,"id":2,"m":[1,0,0,1,296.4,277.3]},{"op":"place","depth":193,"id":2,"m":[1,0,0,1,302.4,269.1]},{"op":"place","depth":195,"id":2,"m":[1,0,0,1,312.45,275.6]},{"op":"place","depth":197,"id":2,"m":[1,0,0,1,329.85,284.85]},{"op":"place","depth":199,"id":2,"m":[1,0,0,1,329.4,297.7]},{"op":"place","depth":201,"id":2,"m":[1,0,0,1,324.95,308.1]},{"op":"place","depth":203,"id":2,"m":[1,0,0,1,317.95,315.35]},{"op":"place","depth":205,"id":2,"m":[1,0,0,1,309.35,318.3]},{"op":"place","depth":207,"id":2,"m":[1,0,0,1,301.45,317.9]},{"op":"place","depth":209,"id":2,"m":[1,0,0,1,288.3,319.1]},{"op":"place","depth":211,"id":2,"m":[1,0,0,1,275.25,310.25]},{"op":"place","depth":213,"id":2,"m":[1,0,0,1,275.85,300.0]},{"op":"place","depth":215,"id":2,"m":[1,0,0,1,280.5,291.9]},{"op":"place","depth":217,"id":2,"m":[1,0,0,1,287.0,287.0]},{"op":"place","depth":219,"id":2,"m":[1,0,0,1,293.8,285.05]},{"op":"place","depth":221,"id":2,"m":[1,0,0,1,304.7,280.6]},{"op":"place","depth":223,"id":2,"m":[1,0,0,1,318.8,283.95]},{"op":"place","depth":225,"id":2,"m":[1,0,0,1,320.7,293.3]},{"op":"place","depth":227,"id":2,"m":[1,0,0,1,318.9,301.5]},{"op":"place","depth":229,"id":2,"m":[1,0,0,1,314.8,307.55]},{"op":"place","depth":231,"id":2,"m":[1,0,0,1,309.6,311.25]},{"op":"place","depth":233,"id":2,"m":[1,0,0,1,304.0,312.25]},{"op":"place","depth":235,"id":2,"m":[1,0,0,1,295.15,315.05]},{"op":"place","depth":237,"id":2,"m":[1,0,0,1,284.3,311.45]},{"op":"place","depth":239,"id":2,"m":[1,0,0,1,283.45,304.0]},{"op":"place","depth":241,"id":2,"m":[1,0,0,1,285.1,297.65]},{"op":"place","depth":243,"id":2,"m":[1,0,0,1,288.7,293.05]},{"op":"place","depth":245,"id":2,"m":[1,0,0,1,293.25,290.7]},{"op":"place","depth":247,"id":2,"m":[1,0,0,1,300.0,285.6]},{"op":"place","depth":249,"id":2,"m":[1,0,0,1,310.25,285.9]},{"op":"place","depth":251,"id":2,"m":[1,0,0,1,313.2,291.9]},{"op":"place","depth":253,"id":2,"m":[1,0,0,1,313.5,297.9]},{"op":"place","depth":255,"id":2,"m":[1,0,0,1,311.5,302.8]},{"op":"place","depth":257,"id":2,"m":[1,0,0,1,308.4,306.1]},{"op":"place","depth":259,"id":2,"m":[1,0,0,1,304.85,307.9]},{"op":"place","depth":261,"id":2,"m":[1,0,0,1,299.15,311.2]},{"op":"place","depth":263,"id":2,"m":[1,0,0,1,290.9,310.7]},{"op":"place","depth":265,"id":2,"m":[1,0,0,1,289.15,305.55]},{"op":"place","depth":267,"id":2,"m":[1,0,0,1,289.4,300.85]},{"op":"place","depth":269,"id":2,"m":[1,0,0,1,291.05,297.1]},{"op":"place","depth":271,"id":2,"m":[1,0,0,1,293.6,294.55]},{"op":"place","depth":273,"id":2,"m":[1,0,0,1,297.65,290.2]},{"op":"place","depth":275,"id":2,"m":[1,0,0,1,304.8,288.45]},{"op":"place","depth":277,"id":2,"m":[1,0,0,1,307.75,292.3]},{"op":"place","depth":279,"id":2,"m":[1,0,0,1,308.9,296.3]},{"op":"place","depth":281,"id":2,"m":[1,0,0,1,308.7,300.0]},{"op":"place","depth":283,"id":2,"m":[1,0,0,1,306.9,302.85]},{"op":"place","depth":285,"id":2,"m":[1,0,0,1,304.75,304.75]},{"op":"place","depth":287,"id":2,"m":[1,0,0,1,301.3,308.1]},{"op":"place","depth":289,"id":2,"m":[1,0,0,1,295.5,308.8]},{"op":"place","depth":291,"id":2,"m":[1,0,0,1,293.25,305.8]},{"op":"place","depth":293,"id":2,"m":[1,0,0,1,292.7,302.4]},{"op":"place","depth":295,"id":2,"m":[1,0,0,1,293.2,299.5]},{"op":"place","depth":297,"id":2,"m":[1,0,0,1,294.4,297.15]},{"op":"place","depth":299,"id":2,"m":[1,0,0,1,296.75,293.55]},{"op":"place","depth":301,"id":2,"m":[1,0,0,1,301.45,291.0]},{"op":"place","depth":303,"id":2,"m":[1,0,0,1,304.15,293.25]},{"op":"place","depth":305,"id":2,"m":[1,0,0,1,305.65,295.95]},{"op":"place","depth":307,"id":2,"m":[1,0,0,1,306.25,298.55]},{"op":"place","depth":309,"id":2,"m":[1,0,0,1,305.95,301.0]},{"op":"place","depth":311,"id":2,"m":[1,0,0,1,304.6,302.85]},{"op":"place","depth":313,"id":2,"m":[1,0,0,1,302.4,305.75]},{"op":"place","depth":315,"id":2,"m":[1,0,0,1,298.35,306.9]},{"op":"place","depth":317,"id":2,"m":[1,0,0,1,296.2,305.25]},{"op":"place","depth":319,"id":2,"m":[1,0,0,1,294.85,303.2]},{"op":"place","depth":321,"id":2,"m":[1,0,0,1,300.0,305.8]},{"op":"place","depth":323,"id":2,"m":[1,0,0,1,298.05,304.7]},{"op":"place","depth":325,"id":2,"m":[1,0,0,1,296.8,303.25]},{"op":"place","depth":327,"id":2,"m":[1,0,0,1,294.55,300.85]},{"op":"place","depth":329,"id":2,"m":[1,0,0,1,295.3,298.85]},{"op":"place","depth":331,"id":2,"m":[1,0,0,1,296.2,295.5]},{"op":"place","depth":333,"id":2,"m":[1,0,0,1,299.5,293.45]},{"op":"place","depth":335,"id":2,"m":[1,0,0,1,301.9,294.2]},{"op":"place","depth":337,"id":2,"m":[1,0,0,1,303.7,295.7]},{"op":"place","depth":339,"id":2,"m":[1,0,0,1,304.4,297.75]},{"op":"place","depth":341,"id":2,"m":[1,0,0,1,304.5,299.65]},{"op":"place","depth":343,"id":2,"m":[1,0,0,1,304.0,301.3]},{"op":"place","depth":345,"id":2,"m":[1,0,0,1,302.8,303.9]},{"op":"place","depth":347,"id":2,"m":[1,0,0,1,301.0,304.25]},{"op":"place","depth":349,"id":2,"m":[1,0,0,1,299.35,304.0]},{"op":"place","depth":351,"id":2,"m":[1,0,0,1,298.25,302.95]},{"op":"place","depth":353,"id":2,"m":[1,0,0,1,296.1,301.6]},{"op":"place","depth":355,"id":2,"m":[1,0,0,1,296.2,300.0]},{"op":"place","depth":357,"id":2,"m":[1,0,0,1,296.45,297.4]},{"op":"place","depth":359,"id":2,"m":[1,0,0,1,298.4,295.05]},{"op":"place","depth":361,"id":2,"m":[1,0,0,1,300.35,295.35]},{"op":"place","depth":363,"id":2,"m":[1,0,0,1,301.95,296.2]},{"op":"place","depth":365,"id":2,"m":[1,0,0,1,303.0,297.45]},{"op":"place","depth":367,"id":2,"m":[1,0,0,1,303.15,299.0]},{"op":"place","depth":369,"id":2,"m":[1,0,0,1,302.8,302.4]},{"op":"place","depth":371,"id":2,"m":[1,0,0,1,301.4,302.75]},{"op":"place","depth":373,"id":2,"m":[1,0,0,1,300.2,302.6]},{"op":"place","depth":375,"id":2,"m":[1,0,0,1,297.7,301.7]},{"op":"place","depth":377,"id":2,"m":[1,0,0,1,297.1,298.8]},{"op":"place","depth":379,"id":2,"m":[1,0,0,1,297.9,296.5]},{"op":"place","depth":381,"id":2,"m":[1,0,0,1,299.45,296.5]},{"op":"place","depth":383,"id":2,"m":[1,0,0,1,300.7,297.15]},{"op":"place","depth":385,"id":2,"m":[1,0,0,1,301.45,298.0]},{"op":"place","depth":387,"id":2,"m":[1,0,0,1,301.75,298.95]},{"op":"place","depth":389,"id":2,"m":[1,0,0,1,302.75,300.2]},{"op":"place","depth":391,"id":2,"m":[1,0,0,1,302.05,301.05]},{"op":"place","depth":393,"id":2,"m":[1,0,0,1,301.2,301.4]},{"op":"place","depth":395,"id":2,"m":[1,0,0,1,299.35,302.0]},{"op":"place","depth":397,"id":2,"m":[1,0,0,1,297.7,300.55]},{"op":"place","depth":399,"id":2,"m":[1,0,0,1,298.15,298.15]},{"op":"place","depth":401,"id":2,"m":[1,0,0,1,299.15,297.95]},{"op":"place","depth":403,"id":2,"m":[1,0,0,1,300.0,298.3]},{"op":"place","depth":405,"id":2,"m":[1,0,0,1,300.5,298.8]},{"op":"place","depth":407,"id":2,"m":[1,0,0,1,301.55,299.8]},{"op":"place","depth":409,"id":2,"m":[1,0,0,1,301.2,300.3]},{"op":"place","depth":411,"id":2,"m":[1,0,0,1,300.45,301.35]},{"op":"place","depth":413,"id":2,"m":[1,0,0,1,298.95,301.25]},{"op":"place","depth":415,"id":2,"m":[1,0,0,1,298.15,299.7]},{"op":"place","depth":417,"id":2,"m":[1,0,0,1,298.8,299.25]},{"op":"place","depth":419,"id":2,"m":[1,0,0,1,298.9,300.1]},{"op":"place","depth":421,"id":2,"m":[1,0,0,1,299.3,299.0]}]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[]});
 </script>
 </body>
 </html>

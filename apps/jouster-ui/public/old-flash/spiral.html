@@ -149,6 +149,11 @@ var FlashPlayer = (function () {
     this.shape = key && player.scene.shapes[key] || null;
     this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
     this.ratio = 0;                    // shape tween position, 0..65535
+    this.field = key && player.scene.texts && player.scene.texts[key] || null;   // text field
+    this.button = key && player.scene.buttons && player.scene.buttons[key] || null;
+    this.buttonState = "up";
+    this.parts = null;                 // a button's characters: [{rec, clip}]
+    this.clipDepth = 0;                // > 0: this is a mask over depths up to clipDepth
     this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
     this.frame = -1;                   // 0-based current frame
     this.playing = true;
@@ -205,6 +210,21 @@ var FlashPlayer = (function () {
 
   Clip.prototype.enterFirstFrame = function () {
     if (this.frames) this.gotoFrame(0, true);
+    if (this.button && !this.parts) {
+      var self = this;
+      this.parts = this.button.records.slice().sort(function (a, b) { return a.depth - b.depth; })
+        .map(function (rec) {
+          var c = new Clip(self.player, rec.id, self);
+          c.depth = rec.depth; c.m = rec.m; c.cx = rec.cx || null; c.name = "";
+          if (c.frames) c.gotoFrame(0, true);
+          return { rec: rec, clip: c };
+        });
+    }
+    if (this.field && this.field.var && this.field.text) {
+      // a field shows its initial text by setting its variable, if that is unset
+      var v = this.player.fieldVar(this);
+      if (v && v.owner.vars[v.name] === undefined) v.owner.vars[v.name] = this.field.text;
+    }
     this.player.queue.push({ clip: this, event: "load" });
   };
 
@@ -244,6 +264,7 @@ var FlashPlayer = (function () {
           if (op.m) c.m = op.m;
           if (op.cx) c.cx = op.cx;
           if (op.ratio !== undefined) c.ratio = op.ratio;
+          if (op.clipDepth) c.clipDepth = op.clipDepth;
           this.addChild(c);
           continue;
         }
@@ -544,6 +565,26 @@ var FlashPlayer = (function () {
     var gks = this.globalKeys, ci = this.ci;
     Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
     this.compiled = new Map();
+    this.images = {};
+    Object.keys(scene.bitmaps || {}).forEach(function (id) {
+      var img = new Image();
+      img.src = scene.bitmaps[id];
+      this.images[id] = img;
+    }, this);
+    this.fontFamily = {};
+    Object.keys(scene.fonts || {}).forEach(function (id) {
+      var f = scene.fonts[id], family = "swf-font-" + scene.name + "-" + id;
+      this.fontFamily[id] = (f.woff ? '"' + family + '", ' : "") + (f.name ? '"' + f.name + '", ' : "") + "sans-serif";
+      if (f.woff && window.FontFace && document.fonts) {
+        new FontFace(family, "url(data:font/woff;base64," + f.woff + ")").load()
+          .then(function (face) { document.fonts.add(face); })
+          .catch(function () { /* falls back to the font's name, then sans-serif */ });
+      }
+    }, this);
+    this.focus = null;            // input text field being typed into
+    this.hover = null;            // button under the mouse
+    this.pressed = null;          // button the mouse went down on
+    this.buttonFns = {};
     this.errors = [];             // script errors, for checking a conversion
     this.start = performance.now();
     var dpr = window.devicePixelRatio || 1;
@@ -709,7 +750,7 @@ var FlashPlayer = (function () {
     var box = null, self = this;
     (function walk(c) {
       var wm = c.worldMatrix();
-      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      var b = c.shape || c.morph || c.field ? self.scene.bounds[String(c.id)] : null;
       if (b) {
         [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
           var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
@@ -720,6 +761,9 @@ var FlashPlayer = (function () {
             box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
           }
         });
+      }
+      if (c.parts) {  // a button measures as its current state
+        c.parts.forEach(function (part) { if (part.rec.states.indexOf(c.buttonState) >= 0) walk(part.clip); });
       }
       c.list.forEach(walk);
     })(clip);
@@ -734,19 +778,75 @@ var FlashPlayer = (function () {
   };
 
   Player.prototype.drawClip = function (clip, cx) {
-    var ctx = this.ctx, self = this;
+    var ctx = this.ctx, self = this, maskUntil = 0;
     if (clip.drawing) this.drawCommands(clip.drawing, cx);
     var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
     depths.forEach(function (depth) {
-      var c = clip.list.get(depth), m = c.m;
-      if (!c.visible) return;
-      var ccx = concatCx(c.cx, cx);
-      ctx.save();
-      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      if (c.shape) self.drawShape(c.id, c.shape, ccx);
-      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
-      self.drawClip(c, ccx);
-      ctx.restore();
+      var c = clip.list.get(depth);
+      if (maskUntil && depth > maskUntil) { ctx.restore(); maskUntil = 0; }
+      if (c.clipDepth) {
+        // a mask: not drawn itself; the depths above it, up to clipDepth, show only inside it
+        if (maskUntil) ctx.restore();
+        var outline = new Path2D();
+        self.addOutline(c, ctx.getTransform().multiply(new DOMMatrix(c.m)), outline);
+        ctx.save();
+        self.applyClip(outline);
+        maskUntil = c.clipDepth;
+        return;
+      }
+      self.drawChild(c, cx);
+    });
+    if (maskUntil) ctx.restore();
+  };
+
+  // Clip to a device-space outline while keeping the current transform.
+  Player.prototype.applyClip = function (outline) {
+    var ctx = this.ctx, t = ctx.getTransform();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clip(outline);
+    ctx.setTransform(t);
+  };
+
+  Player.prototype.drawChild = function (c, cx) {
+    if (!c.visible) return;
+    var ctx = this.ctx, m = c.m, self = this;
+    var ccx = concatCx(c.cx, cx);
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (c.shape) this.drawShape(c.id, c.shape, ccx);
+    else if (c.morph) this.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+    else if (c.field) this.drawField(c, ccx);
+    else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(c.buttonState) >= 0) self.drawChild(part.clip, ccx);
+      });
+    }
+    this.drawClip(c, ccx);
+    ctx.restore();
+  };
+
+  // Everything a clip draws, as one device-space outline (for masks and buttons' hit areas).
+  Player.prototype.addOutline = function (c, matrix, out, state) {
+    var self = this;
+    if (c.shape) {
+      c.shape.forEach(function (p, i) {
+        out.addPath(self.path(c.id, i, p.d), p.m ? matrix.multiply(new DOMMatrix(p.m)) : matrix);
+      });
+    } else if (c.morph) {
+      c.morph.forEach(function (p, i) { out.addPath(new Path2D(self.morphD(c.id, i, p, c.ratio / 65535)), matrix); });
+    } else if (c.field) {
+      var b = self.scene.bounds[String(c.id)], r = new Path2D();
+      r.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      out.addPath(r, matrix);
+    } else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(state || c.buttonState) >= 0) {
+          self.addOutline(part.clip, matrix.multiply(new DOMMatrix(part.clip.m)), out);
+        }
+      });
+    }
+    c.list.forEach(function (k) {
+      if (k.visible && !k.clipDepth) self.addOutline(k, matrix.multiply(new DOMMatrix(k.m)), out);
     });
   };
 
@@ -756,17 +856,22 @@ var FlashPlayer = (function () {
 
   // A shape tween: both outlines have the same commands, so blend their numbers.
   var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.morphD = function (id, i, p, t) {
+    var k = "m" + id + ":" + i;
+    var ends = this.paths[k] || (this.paths[k] = {
+      parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+    });
+    var d = ends.parts[0];
+    for (var j = 0; j < ends.a.length; j++) {
+      var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+      d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+    }
+    return d;
+  };
+
   Player.prototype.drawMorph = function (id, morph, t, cx) {
     for (var i = 0; i < morph.length; i++) {
-      var p = morph[i], k = "m" + id + ":" + i;
-      var ends = this.paths[k] || (this.paths[k] = {
-        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
-      });
-      var d = ends.parts[0];
-      for (var j = 0; j < ends.a.length; j++) {
-        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
-        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
-      }
+      var p = morph[i], d = this.morphD(id, i, p, t);
       var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
       var mixRgb = function (v) {
         if (!v) return v;
@@ -783,7 +888,21 @@ var FlashPlayer = (function () {
 
   Player.prototype.drawPath = function (p, path, cx) {
     var ctx = this.ctx;
+    if (p.m) { ctx.save(); ctx.transform(p.m[0], p.m[1], p.m[2], p.m[3], p.m[4], p.m[5]); }
     {
+      if (p.bitmap !== undefined) {
+        var img = this.images[p.bitmap];
+        if (img && img.complete && img.naturalWidth) {
+          var pat = ctx.createPattern(img, "repeat");
+          pat.setTransform(new DOMMatrix(p.bm));
+          ctx.save();
+          ctx.globalAlpha = cx ? Math.max(0, Math.min(1, cx.mult[3] + cx.add[3] / 255)) : 1;
+          ctx.imageSmoothingEnabled = !p.pixelated;
+          ctx.fillStyle = pat;
+          ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+          ctx.restore();
+        }
+      }
       if (p.fill) {
         ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
         ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
@@ -807,6 +926,176 @@ var FlashPlayer = (function () {
         }
       }
     }
+    if (p.m) ctx.restore();
+  };
+
+  // A text field's variable: {owner clip, name}. "name", "/path:name" and "path.name" forms.
+  Player.prototype.fieldVar = function (c) {
+    var s = String(c.field.var), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+    var owner = at < 0 ? c.parent : this.resolve(c.parent, s.slice(0, at) || "/");
+    return owner ? { owner: owner, name: key(owner, at < 0 ? s : s.slice(at + 1)) } : null;
+  };
+
+  Player.prototype.drawField = function (c, cx) {
+    var f = c.field, ctx = this.ctx, b = f.bounds, value;
+    if (f.var) {
+      var v = this.fieldVar(c);
+      value = v ? v.owner.vars[v.name] : undefined;
+    } else {
+      value = c.vars[key(c, "text")];
+      if (value === undefined) value = f.text;
+    }
+    var text = value === undefined || value === null ? "" : String(value);
+    if (f.password) text = text.replace(/./g, "*");
+    var focused = this.focus === c;
+    if (f.html) text = text.replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    var w = b[2] - b[0], h = b[3] - b[1];
+    ctx.save();
+    if (f.border) {
+      ctx.fillStyle = colour("#ffffff", 1, cx); ctx.fillRect(b[0], b[1], w, h);
+      ctx.strokeStyle = colour("#000000", 1, cx); ctx.lineWidth = 1; ctx.strokeRect(b[0], b[1], w, h);
+    }
+    var clip = new Path2D(); clip.rect(b[0], b[1], w, h); ctx.clip(clip);
+    ctx.font = f.size + "px " + (this.fontFamily[f.font] || "sans-serif");
+    ctx.fillStyle = colour(f.color.slice(0, 3), f.color[3] / 255, cx);
+    ctx.textBaseline = "alphabetic";
+    var inner = w - 4 - f.margin[0] - f.margin[1], lines = [];
+    text.split(/\r\n|\r|\n/).forEach(function (para, i) {
+      if (!f.multiline && i > 0) { lines[lines.length - 1] += " " + para; return; }
+      if (!f.wrap) { lines.push(para); return; }
+      var line = "";
+      para.split(/(\s+)/).forEach(function (word) {
+        if (line && ctx.measureText(line + word).width > inner && word.trim()) { lines.push(line.replace(/\s+$/, "")); line = word.replace(/^\s+/, ""); }
+        else line += word;
+      });
+      lines.push(line);
+    });
+    var lineHeight = f.size * 1.15 + f.leading, y = b[1] + 2 + f.size * 0.9;
+    lines.forEach(function (line, i) {
+      var lw = ctx.measureText(line).width, x = b[0] + 2 + f.margin[0];
+      if (f.align === 1) x = b[2] - 2 - f.margin[1] - lw;
+      else if (f.align === 2) x = b[0] + 2 + f.margin[0] + (inner - lw) / 2;
+      ctx.fillText(line, x, y);
+      // a blinking caret after the text of a focused input field
+      if (focused && i === lines.length - 1 && Math.floor(performance.now() / 530) % 2 === 0) {
+        ctx.fillRect(x + lw + 1, y - f.size * 0.85, 1, f.size);
+      }
+      y += lineHeight;
+    });
+    ctx.restore();
+  };
+
+  /* input text fields */
+
+  Player.prototype.fieldAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var found = null, self = this;
+    (function search(clip, matrix) {
+      clip.list.forEach(function (c) {
+        if (!c.visible || c.removed || c.clipDepth) return;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.field && c.field.input) {
+          var area = new Path2D();
+          self.addOutline(c, m, area);
+          if (probe.isPointInPath(area, x, y)) found = c;
+        }
+        search(c, m);
+      });
+    })(this.root, new DOMMatrix());
+    return found;
+  };
+
+  // The variable a field shows: {owner, name}; a field with none keeps its own "text".
+  Player.prototype.fieldTarget = function (c) {
+    return c.field.var ? this.fieldVar(c) : { owner: c, name: key(c, "text") };
+  };
+
+  // Typing goes through a hidden textarea, so keyboards on phones and input methods work.
+  Player.prototype.focusField = function (c) {
+    this.focus = c || null;
+    var ta = this.textInput, self = this;
+    if (!c) { if (ta && document.activeElement === ta) ta.blur(); return; }
+    if (!ta) {
+      ta = this.textInput = document.createElement("textarea");
+      ta.setAttribute("aria-label", "Text field");
+      ta.setAttribute("autocomplete", "off");
+      ta.spellcheck = false;
+      ta.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;resize:none;";
+      document.body.appendChild(ta);
+      ta.addEventListener("input", function () {
+        var t = self.focus && self.fieldTarget(self.focus);
+        if (t) t.owner.vars[t.name] = ta.value.replace(/\r?\n/g, "\r");
+      });
+      ta.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !(self.focus && self.focus.field.multiline)) e.preventDefault();
+      });
+      ta.addEventListener("blur", function () { self.focus = null; });
+    }
+    var t = this.fieldTarget(c), v = t ? t.owner.vars[t.name] : "";
+    ta.value = v === undefined || v === null ? "" : String(v).replace(/\r/g, "\n");
+    ta.maxLength = c.field.maxLength || 524288;
+    var r = this.canvas.getBoundingClientRect();
+    ta.style.left = r.left + "px"; ta.style.top = r.top + "px";
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+
+  /* buttons */
+
+  // The topmost button whose hit area is under (x, y), in stage coordinates.
+  Player.prototype.buttonAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var self = this;
+    function search(clip, matrix) {
+      var depths = Array.from(clip.list.keys()).sort(function (a, b) { return b - a; });
+      for (var i = 0; i < depths.length; i++) {
+        var c = clip.list.get(depths[i]);
+        if (!c.visible || c.removed || c.clipDepth) continue;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.parts) {
+          var area = new Path2D();
+          self.addOutline(c, m, area, "hit");
+          if (probe.isPointInPath(area, x, y)) return c;
+        } else {
+          var found = search(c, m);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    return search(this.root, new DOMMatrix());
+  };
+
+  Player.prototype.fireButton = function (b, event) {
+    if (!event || !b.button.events[event]) return;
+    var fns = this.buttonFns[b.id] || (this.buttonFns[b.id] = this.compileEvents(b.button.events));
+    // a button's handlers run in the timeline that holds the button
+    this.run(b.parent, fns[event]);
+  };
+
+  Player.prototype.pointer = function (type) {
+    var hit = this.buttonAt(this.mouse.x, this.mouse.y), was = this.hover, pressed = this.pressed;
+    if (was && was.removed) was = this.hover = null;
+    if (pressed && pressed.removed) pressed = this.pressed = null;
+    if (hit !== was) {
+      if (was) { was.buttonState = "up"; this.fireButton(was, pressed === was ? "dragOut" : pressed ? null : "rollOut"); }
+      if (hit) {
+        hit.buttonState = pressed === hit ? "down" : pressed ? "up" : "over";
+        this.fireButton(hit, pressed === hit ? "dragOver" : pressed ? null : "rollOver");
+      }
+      this.hover = hit;
+    }
+    if (type === "down" && !hit) this.focusField(this.fieldAt(this.mouse.x, this.mouse.y));
+    var overField = !hit && this.fieldAt(this.mouse.x, this.mouse.y);
+    if (type === "down" && hit) { this.pressed = hit; hit.buttonState = "down"; this.fireButton(hit, "press"); }
+    if (type === "up" && pressed) {
+      this.pressed = null;
+      if (hit === pressed) { pressed.buttonState = "over"; this.fireButton(pressed, "release"); }
+      else { pressed.buttonState = "up"; this.fireButton(pressed, "releaseOutside"); }
+    }
+    this.canvas.style.cursor = hit ? "pointer" : overField ? "text" : "";
+    this.flush();
   };
 
   // Drawing API: strokes are drawn as they go, fills close on endFill.
@@ -893,7 +1182,12 @@ var FlashPlayer = (function () {
       mbord: function (s) { return String(s).charCodeAt(0); },
       mblength: function (s) { return String(s).length; },
       mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
-      getURL: function (url, win) { window.open(url, win || "_self"); },
+      // Links to the web open in a new tab; relative ones (files next to the old SWF) are gone.
+      getURL: function (url) {
+        var u = String(url);
+        if (/^https?:\/\//i.test(u)) window.open(u, "_blank", "noopener");
+        else console.warn("getURL(" + u + "): not available in this conversion");
+      },
       fscommand: function () {},
       play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
       gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
@@ -959,14 +1253,18 @@ var FlashPlayer = (function () {
       pos(e);
       if (player.drag) player.updateDrag();
       player.root.dispatch("mouseMove"); player.flush();
+      player.pointer("move");
     });
     canvas.addEventListener("mousedown", function (e) {
+      e.preventDefault(); // keep focus where the player puts it (a text field), and no text selection
       pos(e); player.mouse.down = true;
       player.root.dispatch("mouseDown"); player.flush();
+      player.pointer("down");
     });
     window.addEventListener("mouseup", function (e) {
       pos(e); player.mouse.down = false;
       player.root.dispatch("mouseUp"); player.flush();
+      player.pointer("up");
     });
     window.addEventListener("keydown", function (e) {
       player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
@@ -1014,7 +1312,7 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"spiral","version":5,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"7":[{"d":"M207.7 112.8 L94.8 112.8 94.8 0.0 207.7 0.0 207.7 112.8","fill":"#ffffff","fillAlpha":0.101960786,"evenodd":true}]},"morphs":{"2":[{"d":["M0.0 0.0 L0.0 15.0 15.0 15.0 15.0 0.0 0.0 0.0","M11.05 0.0 L11.05 21.3 32.4 21.3 32.4 0.0 11.05 0.0"],"fill":["#ffffff","#8c0325"],"fillAlpha":[0.101960786,0.2],"evenodd":true},{"d":["M0.0 0.0 L15.0 0.0 15.0 15.0 0.0 15.0 0.0 0.0 Z","M11.05 0.0 L32.4 0.0 32.4 21.3 11.05 21.3 11.05 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"3":[{"d":["M11.05 0.0 L11.05 21.3 32.4 21.3 32.4 0.0 11.05 0.0","M22.15 0.0 L22.15 31.55 53.75 31.55 53.75 0.0 22.15 0.0"],"fill":["#8c0325","#dcb503"],"fillAlpha":[0.2,0.2],"evenodd":true},{"d":["M11.05 0.0 L32.4 0.0 32.4 21.3 11.05 21.3 11.05 0.0 Z","M22.15 0.0 L53.75 0.0 53.75 31.55 22.15 31.55 22.15 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"4":[{"d":["M22.15 0.0 L22.15 31.55 53.75 31.55 53.75 0.0 22.15 0.0","M37.9 0.0 L37.9 48.95 86.9 48.95 86.9 0.0 37.9 0.0"],"fill":["#dcb503","#046494"],"fillAlpha":[0.2,0.2],"evenodd":true},{"d":["M22.15 0.0 L53.75 0.0 53.75 31.55 22.15 31.55 22.15 0.0 Z","M37.9 0.0 L86.9 0.0 86.9 48.95 37.9 48.95 37.9 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"5":[{"d":["M37.9 0.0 L37.9 48.95 86.9 48.95 86.9 0.0 37.9 0.0","M62.4 0.0 L62.4 66.3 128.75 66.3 128.75 0.0 62.4 0.0"],"fill":["#046494","#ffffff"],"fillAlpha":[0.2,0.101960786],"evenodd":true},{"d":["M37.9 0.0 L86.9 0.0 86.9 48.95 37.9 48.95 37.9 0.0 Z","M62.4 0.0 L128.75 0.0 128.75 66.3 62.4 66.3 62.4 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"6":[{"d":["M62.4 0.0 L62.4 66.3 128.75 66.3 128.75 0.0 62.4 0.0","M94.8 0.0 L94.8 112.8 207.7 112.8 207.7 0.0 94.8 0.0"],"fill":["#ffffff","#ffffff"],"fillAlpha":[0.101960786,0.101960786],"evenodd":true},{"d":["M62.4 0.0 L128.75 0.0 128.75 66.3 62.4 66.3 62.4 0.0 Z","M94.8 0.0 L207.7 0.0 207.7 112.8 94.8 112.8 94.8 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}]},"bounds":{"2":[0.0,0.0,15.0,15.0],"3":[11.05,0.0,32.4,21.3],"4":[22.15,0.0,53.75,31.55],"5":[37.9,0.0,86.9,48.95],"6":[62.4,0.0,128.75,66.3],"7":[94.8,0.0,207.7,112.8]},"sprites":{"1":[[]],"8":[[{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"ratio":1337}],[{"op":"place","depth":1,"move":true,"ratio":2675}],[{"op":"place","depth":1,"move":true,"ratio":4012}],[{"op":"place","depth":1,"move":true,"ratio":5350}],[{"op":"place","depth":1,"move":true,"ratio":6687}],[{"op":"place","depth":1,"move":true,"ratio":8025}],[{"op":"place","depth":1,"move":true,"ratio":9362}],[{"op":"place","depth":1,"move":true,"ratio":10700}],[{"op":"place","depth":1,"move":true,"ratio":12037}],[{"op":"place","depth":1,"move":true,"ratio":13375}],[{"op":"place","depth":1,"move":true,"ratio":14712}],[{"op":"place","depth":1,"move":true,"ratio":16050}],[{"op":"place","depth":1,"move":true,"ratio":17387}],[{"op":"place","depth":1,"move":true,"ratio":18725}],[{"op":"place","depth":1,"move":true,"ratio":20062}],[{"op":"place","depth":1,"move":true,"ratio":21400}],[{"op":"place","depth":1,"move":true,"ratio":22737}],[{"op":"place","depth":1,"move":true,"ratio":24074}],[{"op":"place","depth":1,"move":true,"ratio":25412}],[{"op":"place","depth":1,"move":true,"ratio":26749}],[{"op":"place","depth":1,"move":true,"ratio":28087}],[{"op":"place","depth":1,"move":true,"ratio":29424}],[{"op":"place","depth":1,"move":true,"ratio":30762}],[{"op":"place","depth":1,"move":true,"ratio":32099}],[{"op":"place","depth":1,"move":true,"ratio":33437}],[{"op":"place","depth":1,"move":true,"ratio":34774}],[{"op":"place","depth":1,"move":true,"ratio":36112}],[{"op":"place","depth":1,"move":true,"ratio":37449}],[{"op":"place","depth":1,"move":true,"ratio":38787}],[{"op":"place","depth":1,"move":true,"ratio":40124}],[{"op":"place","depth":1,"move":true,"ratio":41462}],[{"op":"place","depth":1,"move":true,"ratio":42799}],[{"op":"place","depth":1,"move":true,"ratio":44136}],[{"op":"place","depth":1,"move":true,"ratio":45474}],[{"op":"place","depth":1,"move":true,"ratio":46811}],[{"op":"place","depth":1,"move":true,"ratio":48149}],[{"op":"place","depth":1,"move":true,"ratio":49486}],[{"op":"place","depth":1,"move":true,"ratio":50824}],[{"op":"place","depth":1,"move":true,"ratio":52161}],[{"op":"place","depth":1,"move":true,"ratio":53499}],[{"op":"place","depth":1,"move":true,"ratio":54836}],[{"op":"place","depth":1,"move":true,"ratio":56174}],[{"op":"place","depth":1,"move":true,"ratio":57511}],[{"op":"place","depth":1,"move":true,"ratio":58849}],[{"op":"place","depth":1,"move":true,"ratio":60186}],[{"op":"place","depth":1,"move":true,"ratio":61524}],[{"op":"place","depth":1,"move":true,"ratio":62861}],[{"op":"place","depth":1,"move":true,"ratio":64199}],[{"op":"place","depth":1,"id":3,"move":true,"ratio":0}],[{"op":"place","depth":1,"move":true,"ratio":1311}],[{"op":"place","depth":1,"move":true,"ratio":2621}],[{"op":"place","depth":1,"move":true,"ratio":3932}],[{"op":"place","depth":1,"move":true,"ratio":5243}],[{"op":"place","depth":1,"move":true,"ratio":6554}],[{"op":"place","depth":1,"move":true,"ratio":7864}],[{"op":"place","depth":1,"move":true,"ratio":9175}],[{"op":"place","depth":1,"move":true,"ratio":10486}],[{"op":"place","depth":1,"move":true,"ratio":11796}],[{"op":"place","depth":1,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":14418}],[{"op":"place","depth":1,"move":true,"ratio":15729}],[{"op":"place","depth":1,"move":true,"ratio":17039}],[{"op":"place","depth":1,"move":true,"ratio":18350}],[{"op":"place","depth":1,"move":true,"ratio":19661}],[{"op":"place","depth":1,"move":true,"ratio":20972}],[{"op":"place","depth":1,"move":true,"ratio":22282}],[{"op":"place","depth":1,"move":true,"ratio":23593}],[{"op":"place","depth":1,"move":true,"ratio":24904}],[{"op":"place","depth":1,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":27525}],[{"op":"place","depth":1,"move":true,"ratio":28836}],[{"op":"place","depth":1,"move":true,"ratio":30147}],[{"op":"place","depth":1,"move":true,"ratio":31457}],[{"op":"place","depth":1,"move":true,"ratio":32768}],[{"op":"place","depth":1,"move":true,"ratio":34079}],[{"op":"place","depth":1,"move":true,"ratio":35389}],[{"op":"place","depth":1,"move":true,"ratio":36700}],[{"op":"place","depth":1,"move":true,"ratio":38011}],[{"op":"place","depth":1,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":40632}],[{"op":"place","depth":1,"move":true,"ratio":41943}],[{"op":"place","depth":1,"move":true,"ratio":43254}],[{"op":"place","depth":1,"move":true,"ratio":44564}],[{"op":"place","depth":1,"move":true,"ratio":45875}],[{"op":"place","depth":1,"move":true,"ratio":47186}],[{"op":"place","depth":1,"move":true,"ratio":48497}],[{"op":"place","depth":1,"move":true,"ratio":49807}],[{"op":"place","depth":1,"move":true,"ratio":51118}],[{"op":"place","depth":1,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":53740}],[{"op":"place","depth":1,"move":true,"ratio":55050}],[{"op":"place","depth":1,"move":true,"ratio":56361}],[{"op":"place","depth":1,"move":true,"ratio":57672}],[{"op":"place","depth":1,"move":true,"ratio":58982}],[{"op":"place","depth":1,"move":true,"ratio":60293}],[{"op":"place","depth":1,"move":true,"ratio":61604}],[{"op":"place","depth":1,"move":true,"ratio":62915}],[{"op":"place","depth":1,"move":true,"ratio":64225}],[{"op":"place","depth":1,"id":4,"move":true,"ratio":0}],[{"op":"place","depth":1,"move":true,"ratio":1311}],[{"op":"place","depth":1,"move":true,"ratio":2621}],[{"op":"place","depth":1,"move":true,"ratio":3932}],[{"op":"place","depth":1,"move":true,"ratio":5243}],[{"op":"place","depth":1,"move":true,"ratio":6554}],[{"op":"place","depth":1,"move":true,"ratio":7864}],[{"op":"place","depth":1,"move":true,"ratio":9175}],[{"op":"place","depth":1,"move":true,"ratio":10486}],[{"op":"place","depth":1,"move":true,"ratio":11796}],[{"op":"place","depth":1,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":14418}],[{"op":"place","depth":1,"move":true,"ratio":15729}],[{"op":"place","depth":1,"move":true,"ratio":17039}],[{"op":"place","depth":1,"move":true,"ratio":18350}],[{"op":"place","depth":1,"move":true,"ratio":19661}],[{"op":"place","depth":1,"move":true,"ratio":20972}],[{"op":"place","depth":1,"move":true,"ratio":22282}],[{"op":"place","depth":1,"move":true,"ratio":23593}],[{"op":"place","depth":1,"move":true,"ratio":24904}],[{"op":"place","depth":1,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":27525}],[{"op":"place","depth":1,"move":true,"ratio":28836}],[{"op":"place","depth":1,"move":true,"ratio":30147}],[{"op":"place","depth":1,"move":true,"ratio":31457}],[{"op":"place","depth":1,"move":true,"ratio":32768}],[{"op":"place","depth":1,"move":true,"ratio":34079}],[{"op":"place","depth":1,"move":true,"ratio":35389}],[{"op":"place","depth":1,"move":true,"ratio":36700}],[{"op":"place","depth":1,"move":true,"ratio":38011}],[{"op":"place","depth":1,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":40632}],[{"op":"place","depth":1,"move":true,"ratio":41943}],[{"op":"place","depth":1,"move":true,"ratio":43254}],[{"op":"place","depth":1,"move":true,"ratio":44564}],[{"op":"place","depth":1,"move":true,"ratio":45875}],[{"op":"place","depth":1,"move":true,"ratio":47186}],[{"op":"place","depth":1,"move":true,"ratio":48497}],[{"op":"place","depth":1,"move":true,"ratio":49807}],[{"op":"place","depth":1,"move":true,"ratio":51118}],[{"op":"place","depth":1,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":53740}],[{"op":"place","depth":1,"move":true,"ratio":55050}],[{"op":"place","depth":1,"move":true,"ratio":56361}],[{"op":"place","depth":1,"move":true,"ratio":57672}],[{"op":"place","depth":1,"move":true,"ratio":58982}],[{"op":"place","depth":1,"move":true,"ratio":60293}],[{"op":"place","depth":1,"move":true,"ratio":61604}],[{"op":"place","depth":1,"move":true,"ratio":62915}],[{"op":"place","depth":1,"move":true,"ratio":64225}],[{"op":"place","depth":1,"id":5,"move":true,"ratio":0}],[{"op":"place","depth":1,"move":true,"ratio":1311}],[{"op":"place","depth":1,"move":true,"ratio":2621}],[{"op":"place","depth":1,"move":true,"ratio":3932}],[{"op":"place","depth":1,"move":true,"ratio":5243}],[{"op":"place","depth":1,"move":true,"ratio":6554}],[{"op":"place","depth":1,"move":true,"ratio":7864}],[{"op":"place","depth":1,"move":true,"ratio":9175}],[{"op":"place","depth":1,"move":true,"ratio":10486}],[{"op":"place","depth":1,"move":true,"ratio":11796}],[{"op":"place","depth":1,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":14418}],[{"op":"place","depth":1,"move":true,"ratio":15729}],[{"op":"place","depth":1,"move":true,"ratio":17039}],[{"op":"place","depth":1,"move":true,"ratio":18350}],[{"op":"place","depth":1,"move":true,"ratio":19661}],[{"op":"place","depth":1,"move":true,"ratio":20972}],[{"op":"place","depth":1,"move":true,"ratio":22282}],[{"op":"place","depth":1,"move":true,"ratio":23593}],[{"op":"place","depth":1,"move":true,"ratio":24904}],[{"op":"place","depth":1,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":27525}],[{"op":"place","depth":1,"move":true,"ratio":28836}],[{"op":"place","depth":1,"move":true,"ratio":30147}],[{"op":"place","depth":1,"move":true,"ratio":31457}],[{"op":"place","depth":1,"move":true,"ratio":32768}],[{"op":"place","depth":1,"move":true,"ratio":34079}],[{"op":"place","depth":1,"move":true,"ratio":35389}],[{"op":"place","depth":1,"move":true,"ratio":36700}],[{"op":"place","depth":1,"move":true,"ratio":38011}],[{"op":"place","depth":1,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":40632}],[{"op":"place","depth":1,"move":true,"ratio":41943}],[{"op":"place","depth":1,"move":true,"ratio":43254}],[{"op":"place","depth":1,"move":true,"ratio":44564}],[{"op":"place","depth":1,"move":true,"ratio":45875}],[{"op":"place","depth":1,"move":true,"ratio":47186}],[{"op":"place","depth":1,"move":true,"ratio":48497}],[{"op":"place","depth":1,"move":true,"ratio":49807}],[{"op":"place","depth":1,"move":true,"ratio":51118}],[{"op":"place","depth":1,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":53740}],[{"op":"place","depth":1,"move":true,"ratio":55050}],[{"op":"place","depth":1,"move":true,"ratio":56361}],[{"op":"place","depth":1,"move":true,"ratio":57672}],[{"op":"place","depth":1,"move":true,"ratio":58982}],[{"op":"place","depth":1,"move":true,"ratio":60293}],[{"op":"place","depth":1,"move":true,"ratio":61604}],[{"op":"place","depth":1,"move":true,"ratio":62915}],[{"op":"place","depth":1,"move":true,"ratio":64225}],[{"op":"place","depth":1,"id":6,"move":true,"ratio":0}],[{"op":"place","depth":1,"move":true,"ratio":1311}],[{"op":"place","depth":1,"move":true,"ratio":2621}],[{"op":"place","depth":1,"move":true,"ratio":3932}],[{"op":"place","depth":1,"move":true,"ratio":5243}],[{"op":"place","depth":1,"move":true,"ratio":6554}],[{"op":"place","depth":1,"move":true,"ratio":7864}],[{"op":"place","depth":1,"move":true,"ratio":9175}],[{"op":"place","depth":1,"move":true,"ratio":10486}],[{"op":"place","depth":1,"move":true,"ratio":11796}],[{"op":"place","depth":1,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":14418}],[{"op":"place","depth":1,"move":true,"ratio":15729}],[{"op":"place","depth":1,"move":true,"ratio":17039}],[{"op":"place","depth":1,"move":true,"ratio":18350}],[{"op":"place","depth":1,"move":true,"ratio":19661}],[{"op":"place","depth":1,"move":true,"ratio":20972}],[{"op":"place","depth":1,"move":true,"ratio":22282}],[{"op":"place","depth":1,"move":true,"ratio":23593}],[{"op":"place","depth":1,"move":true,"ratio":24904}],[{"op":"place","depth":1,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":27525}],[{"op":"place","depth":1,"move":true,"ratio":28836}],[{"op":"place","depth":1,"move":true,"ratio":30147}],[{"op":"place","depth":1,"move":true,"ratio":31457}],[{"op":"place","depth":1,"move":true,"ratio":32768}],[{"op":"place","depth":1,"move":true,"ratio":34079}],[{"op":"place","depth":1,"move":true,"ratio":35389}],[{"op":"place","depth":1,"move":true,"ratio":36700}],[{"op":"place","depth":1,"move":true,"ratio":38011}],[{"op":"place","depth":1,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":40632}],[{"op":"place","depth":1,"move":true,"ratio":41943}],[{"op":"place","depth":1,"move":true,"ratio":43254}],[{"op":"place","depth":1,"move":true,"ratio":44564}],[{"op":"place","depth":1,"move":true,"ratio":45875}],[{"op":"place","depth":1,"move":true,"ratio":47186}],[{"op":"place","depth":1,"move":true,"ratio":48497}],[{"op":"place","depth":1,"move":true,"ratio":49807}],[{"op":"place","depth":1,"move":true,"ratio":51118}],[{"op":"place","depth":1,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":53740}],[{"op":"place","depth":1,"move":true,"ratio":55050}],[{"op":"place","depth":1,"move":true,"ratio":56361}],[{"op":"place","depth":1,"move":true,"ratio":57672}],[{"op":"place","depth":1,"move":true,"ratio":58982}],[{"op":"place","depth":1,"move":true,"ratio":60293}],[{"op":"place","depth":1,"move":true,"ratio":61604}],[{"op":"place","depth":1,"move":true,"ratio":62915}],[{"op":"place","depth":1,"move":true,"ratio":64225}],[{"op":"remove","depth":1},{"op":"place","depth":1,"id":7,"m":[1,0,0,1,0.0,0.0]}]]},"labels":{},"root":[[{"op":"place","depth":3,"id":1,"m":[1,0,0,1,-5.0,-5.0],"events":{"enterFrame":"boxCounter = Number(boxCounter) + 1;\n   rotation = Number(rotation) + 10;\n   frame = Number(frame) + 1;\n   duplicateMovieClip(\"_parent.box\",\"box\" + boxCounter,16384 + boxCounter);\n   _parent[\"box\" + boxCounter]._rotation = rotation;\n   _parent[\"box\" + boxCounter].gotoAndStop(frame);","load":"boxCounter = 0;\n   rotation = 0;\n   frame = 1;\n   _parent.box._visible = 0;"}},{"op":"place","depth":1,"id":8,"m":[1,0,0,1,180.0,120.0],"name":"box"}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[{"op":"remove","depth":3}]],"warnings":[]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"spiral","version":5,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"7":[{"d":"M207.7 112.8 L94.8 112.8 94.8 0.0 207.7 0.0 207.7 112.8","fill":"#ffffff","fillAlpha":0.101960786,"evenodd":true}]},"morphs":{"2":[{"d":["M0.0 0.0 L0.0 15.0 15.0 15.0 15.0 0.0 0.0 0.0","M11.05 0.0 L11.05 21.3 32.4 21.3 32.4 0.0 11.05 0.0"],"fill":["#ffffff","#8c0325"],"fillAlpha":[0.101960786,0.2],"evenodd":true},{"d":["M0.0 0.0 L15.0 0.0 15.0 15.0 0.0 15.0 0.0 0.0 Z","M11.05 0.0 L32.4 0.0 32.4 21.3 11.05 21.3 11.05 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"3":[{"d":["M11.05 0.0 L11.05 21.3 32.4 21.3 32.4 0.0 11.05 0.0","M22.15 0.0 L22.15 31.55 53.75 31.55 53.75 0.0 22.15 0.0"],"fill":["#8c0325","#dcb503"],"fillAlpha":[0.2,0.2],"evenodd":true},{"d":["M11.05 0.0 L32.4 0.0 32.4 21.3 11.05 21.3 11.05 0.0 Z","M22.15 0.0 L53.75 0.0 53.75 31.55 22.15 31.55 22.15 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"4":[{"d":["M22.15 0.0 L22.15 31.55 53.75 31.55 53.75 0.0 22.15 0.0","M37.9 0.0 L37.9 48.95 86.9 48.95 86.9 0.0 37.9 0.0"],"fill":["#dcb503","#046494"],"fillAlpha":[0.2,0.2],"evenodd":true},{"d":["M22.15 0.0 L53.75 0.0 53.75 31.55 22.15 31.55 22.15 0.0 Z","M37.9 0.0 L86.9 0.0 86.9 48.95 37.9 48.95 37.9 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"5":[{"d":["M37.9 0.0 L37.9 48.95 86.9 48.95 86.9 0.0 37.9 0.0","M62.4 0.0 L62.4 66.3 128.75 66.3 128.75 0.0 62.4 0.0"],"fill":["#046494","#ffffff"],"fillAlpha":[0.2,0.101960786],"evenodd":true},{"d":["M37.9 0.0 L86.9 0.0 86.9 48.95 37.9 48.95 37.9 0.0 Z","M62.4 0.0 L128.75 0.0 128.75 66.3 62.4 66.3 62.4 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"6":[{"d":["M62.4 0.0 L62.4 66.3 128.75 66.3 128.75 0.0 62.4 0.0","M94.8 0.0 L94.8 112.8 207.7 112.8 207.7 0.0 94.8 0.0"],"fill":["#ffffff","#ffffff"],"fillAlpha":[0.101960786,0.101960786],"evenodd":true},{"d":["M62.4 0.0 L128.75 0.0 128.75 66.3 62.4 66.3 62.4 0.0 Z","M94.8 0.0 L207.7 0.0 207.7 112.8 94.8 112.8 94.8 0.0 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}]},"bounds":{"2":[0.0,0.0,15.0,15.0],"3":[11.05,0.0,32.4,21.3],"4":[22.15,0.0,53.75,31.55],"5":[37.9,0.0,86.9,48.95],"6":[62.4,0.0,128.75,66.3],"7":[94.8,0.0,207.7,112.8]},"sprites":{"1":[[]],"8":[[{"op":"place","depth":1,"id":2,"m":[1,0,0,1,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"ratio":1337}],[{"op":"place","depth":1,"move":true,"ratio":2675}],[{"op":"place","depth":1,"move":true,"ratio":4012}],[{"op":"place","depth":1,"move":true,"ratio":5350}],[{"op":"place","depth":1,"move":true,"ratio":6687}],[{"op":"place","depth":1,"move":true,"ratio":8025}],[{"op":"place","depth":1,"move":true,"ratio":9362}],[{"op":"place","depth":1,"move":true,"ratio":10700}],[{"op":"place","depth":1,"move":true,"ratio":12037}],[{"op":"place","depth":1,"move":true,"ratio":13375}],[{"op":"place","depth":1,"move":true,"ratio":14712}],[{"op":"place","depth":1,"move":true,"ratio":16050}],[{"op":"place","depth":1,"move":true,"ratio":17387}],[{"op":"place","depth":1,"move":true,"ratio":18725}],[{"op":"place","depth":1,"move":true,"ratio":20062}],[{"op":"place","depth":1,"move":true,"ratio":21400}],[{"op":"place","depth":1,"move":true,"ratio":22737}],[{"op":"place","depth":1,"move":true,"ratio":24074}],[{"op":"place","depth":1,"move":true,"ratio":25412}],[{"op":"place","depth":1,"move":true,"ratio":26749}],[{"op":"place","depth":1,"move":true,"ratio":28087}],[{"op":"place","depth":1,"move":true,"ratio":29424}],[{"op":"place","depth":1,"move":true,"ratio":30762}],[{"op":"place","depth":1,"move":true,"ratio":32099}],[{"op":"place","depth":1,"move":true,"ratio":33437}],[{"op":"place","depth":1,"move":true,"ratio":34774}],[{"op":"place","depth":1,"move":true,"ratio":36112}],[{"op":"place","depth":1,"move":true,"ratio":37449}],[{"op":"place","depth":1,"move":true,"ratio":38787}],[{"op":"place","depth":1,"move":true,"ratio":40124}],[{"op":"place","depth":1,"move":true,"ratio":41462}],[{"op":"place","depth":1,"move":true,"ratio":42799}],[{"op":"place","depth":1,"move":true,"ratio":44136}],[{"op":"place","depth":1,"move":true,"ratio":45474}],[{"op":"place","depth":1,"move":true,"ratio":46811}],[{"op":"place","depth":1,"move":true,"ratio":48149}],[{"op":"place","depth":1,"move":true,"ratio":49486}],[{"op":"place","depth":1,"move":true,"ratio":50824}],[{"op":"place","depth":1,"move":true,"ratio":52161}],[{"op":"place","depth":1,"move":true,"ratio":53499}],[{"op":"place","depth":1,"move":true,"ratio":54836}],[{"op":"place","depth":1,"move":true,"ratio":56174}],[{"op":"place","depth":1,"move":true,"ratio":57511}],[{"op":"place","depth":1,"move":true,"ratio":58849}],[{"op":"place","depth":1,"move":true,"ratio":60186}],[{"op":"place","depth":1,"move":true,"ratio":61524}],[{"op":"place","depth":1,"move":true,"ratio":62861}],[{"op":"place","depth":1,"move":true,"ratio":64199}],[{"op":"place","depth":1,"id":3,"move":true,"ratio":0}],[{"op":"place","depth":1,"move":true,"ratio":1311}],[{"op":"place","depth":1,"move":true,"ratio":2621}],[{"op":"place","depth":1,"move":true,"ratio":3932}],[{"op":"place","depth":1,"move":true,"ratio":5243}],[{"op":"place","depth":1,"move":true,"ratio":6554}],[{"op":"place","depth":1,"move":true,"ratio":7864}],[{"op":"place","depth":1,"move":true,"ratio":9175}],[{"op":"place","depth":1,"move":true,"ratio":10486}],[{"op":"place","depth":1,"move":true,"ratio":11796}],[{"op":"place","depth":1,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":14418}],[{"op":"place","depth":1,"move":true,"ratio":15729}],[{"op":"place","depth":1,"move":true,"ratio":17039}],[{"op":"place","depth":1,"move":true,"ratio":18350}],[{"op":"place","depth":1,"move":true,"ratio":19661}],[{"op":"place","depth":1,"move":true,"ratio":20972}],[{"op":"place","depth":1,"move":true,"ratio":22282}],[{"op":"place","depth":1,"move":true,"ratio":23593}],[{"op":"place","depth":1,"move":true,"ratio":24904}],[{"op":"place","depth":1,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":27525}],[{"op":"place","depth":1,"move":true,"ratio":28836}],[{"op":"place","depth":1,"move":true,"ratio":30147}],[{"op":"place","depth":1,"move":true,"ratio":31457}],[{"op":"place","depth":1,"move":true,"ratio":32768}],[{"op":"place","depth":1,"move":true,"ratio":34079}],[{"op":"place","depth":1,"move":true,"ratio":35389}],[{"op":"place","depth":1,"move":true,"ratio":36700}],[{"op":"place","depth":1,"move":true,"ratio":38011}],[{"op":"place","depth":1,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":40632}],[{"op":"place","depth":1,"move":true,"ratio":41943}],[{"op":"place","depth":1,"move":true,"ratio":43254}],[{"op":"place","depth":1,"move":true,"ratio":44564}],[{"op":"place","depth":1,"move":true,"ratio":45875}],[{"op":"place","depth":1,"move":true,"ratio":47186}],[{"op":"place","depth":1,"move":true,"ratio":48497}],[{"op":"place","depth":1,"move":true,"ratio":49807}],[{"op":"place","depth":1,"move":true,"ratio":51118}],[{"op":"place","depth":1,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":53740}],[{"op":"place","depth":1,"move":true,"ratio":55050}],[{"op":"place","depth":1,"move":true,"ratio":56361}],[{"op":"place","depth":1,"move":true,"ratio":57672}],[{"op":"place","depth":1,"move":true,"ratio":58982}],[{"op":"place","depth":1,"move":true,"ratio":60293}],[{"op":"place","depth":1,"move":true,"ratio":61604}],[{"op":"place","depth":1,"move":true,"ratio":62915}],[{"op":"place","depth":1,"move":true,"ratio":64225}],[{"op":"place","depth":1,"id":4,"move":true,"ratio":0}],[{"op":"place","depth":1,"move":true,"ratio":1311}],[{"op":"place","depth":1,"move":true,"ratio":2621}],[{"op":"place","depth":1,"move":true,"ratio":3932}],[{"op":"place","depth":1,"move":true,"ratio":5243}],[{"op":"place","depth":1,"move":true,"ratio":6554}],[{"op":"place","depth":1,"move":true,"ratio":7864}],[{"op":"place","depth":1,"move":true,"ratio":9175}],[{"op":"place","depth":1,"move":true,"ratio":10486}],[{"op":"place","depth":1,"move":true,"ratio":11796}],[{"op":"place","depth":1,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":14418}],[{"op":"place","depth":1,"move":true,"ratio":15729}],[{"op":"place","depth":1,"move":true,"ratio":17039}],[{"op":"place","depth":1,"move":true,"ratio":18350}],[{"op":"place","depth":1,"move":true,"ratio":19661}],[{"op":"place","depth":1,"move":true,"ratio":20972}],[{"op":"place","depth":1,"move":true,"ratio":22282}],[{"op":"place","depth":1,"move":true,"ratio":23593}],[{"op":"place","depth":1,"move":true,"ratio":24904}],[{"op":"place","depth":1,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":27525}],[{"op":"place","depth":1,"move":true,"ratio":28836}],[{"op":"place","depth":1,"move":true,"ratio":30147}],[{"op":"place","depth":1,"move":true,"ratio":31457}],[{"op":"place","depth":1,"move":true,"ratio":32768}],[{"op":"place","depth":1,"move":true,"ratio":34079}],[{"op":"place","depth":1,"move":true,"ratio":35389}],[{"op":"place","depth":1,"move":true,"ratio":36700}],[{"op":"place","depth":1,"move":true,"ratio":38011}],[{"op":"place","depth":1,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":40632}],[{"op":"place","depth":1,"move":true,"ratio":41943}],[{"op":"place","depth":1,"move":true,"ratio":43254}],[{"op":"place","depth":1,"move":true,"ratio":44564}],[{"op":"place","depth":1,"move":true,"ratio":45875}],[{"op":"place","depth":1,"move":true,"ratio":47186}],[{"op":"place","depth":1,"move":true,"ratio":48497}],[{"op":"place","depth":1,"move":true,"ratio":49807}],[{"op":"place","depth":1,"move":true,"ratio":51118}],[{"op":"place","depth":1,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":53740}],[{"op":"place","depth":1,"move":true,"ratio":55050}],[{"op":"place","depth":1,"move":true,"ratio":56361}],[{"op":"place","depth":1,"move":true,"ratio":57672}],[{"op":"place","depth":1,"move":true,"ratio":58982}],[{"op":"place","depth":1,"move":true,"ratio":60293}],[{"op":"place","depth":1,"move":true,"ratio":61604}],[{"op":"place","depth":1,"move":true,"ratio":62915}],[{"op":"place","depth":1,"move":true,"ratio":64225}],[{"op":"place","depth":1,"id":5,"move":true,"ratio":0}],[{"op":"place","depth":1,"move":true,"ratio":1311}],[{"op":"place","depth":1,"move":true,"ratio":2621}],[{"op":"place","depth":1,"move":true,"ratio":3932}],[{"op":"place","depth":1,"move":true,"ratio":5243}],[{"op":"place","depth":1,"move":true,"ratio":6554}],[{"op":"place","depth":1,"move":true,"ratio":7864}],[{"op":"place","depth":1,"move":true,"ratio":9175}],[{"op":"place","depth":1,"move":true,"ratio":10486}],[{"op":"place","depth":1,"move":true,"ratio":11796}],[{"op":"place","depth":1,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":14418}],[{"op":"place","depth":1,"move":true,"ratio":15729}],[{"op":"place","depth":1,"move":true,"ratio":17039}],[{"op":"place","depth":1,"move":true,"ratio":18350}],[{"op":"place","depth":1,"move":true,"ratio":19661}],[{"op":"place","depth":1,"move":true,"ratio":20972}],[{"op":"place","depth":1,"move":true,"ratio":22282}],[{"op":"place","depth":1,"move":true,"ratio":23593}],[{"op":"place","depth":1,"move":true,"ratio":24904}],[{"op":"place","depth":1,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":27525}],[{"op":"place","depth":1,"move":true,"ratio":28836}],[{"op":"place","depth":1,"move":true,"ratio":30147}],[{"op":"place","depth":1,"move":true,"ratio":31457}],[{"op":"place","depth":1,"move":true,"ratio":32768}],[{"op":"place","depth":1,"move":true,"ratio":34079}],[{"op":"place","depth":1,"move":true,"ratio":35389}],[{"op":"place","depth":1,"move":true,"ratio":36700}],[{"op":"place","depth":1,"move":true,"ratio":38011}],[{"op":"place","depth":1,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":40632}],[{"op":"place","depth":1,"move":true,"ratio":41943}],[{"op":"place","depth":1,"move":true,"ratio":43254}],[{"op":"place","depth":1,"move":true,"ratio":44564}],[{"op":"place","depth":1,"move":true,"ratio":45875}],[{"op":"place","depth":1,"move":true,"ratio":47186}],[{"op":"place","depth":1,"move":true,"ratio":48497}],[{"op":"place","depth":1,"move":true,"ratio":49807}],[{"op":"place","depth":1,"move":true,"ratio":51118}],[{"op":"place","depth":1,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":53740}],[{"op":"place","depth":1,"move":true,"ratio":55050}],[{"op":"place","depth":1,"move":true,"ratio":56361}],[{"op":"place","depth":1,"move":true,"ratio":57672}],[{"op":"place","depth":1,"move":true,"ratio":58982}],[{"op":"place","depth":1,"move":true,"ratio":60293}],[{"op":"place","depth":1,"move":true,"ratio":61604}],[{"op":"place","depth":1,"move":true,"ratio":62915}],[{"op":"place","depth":1,"move":true,"ratio":64225}],[{"op":"place","depth":1,"id":6,"move":true,"ratio":0}],[{"op":"place","depth":1,"move":true,"ratio":1311}],[{"op":"place","depth":1,"move":true,"ratio":2621}],[{"op":"place","depth":1,"move":true,"ratio":3932}],[{"op":"place","depth":1,"move":true,"ratio":5243}],[{"op":"place","depth":1,"move":true,"ratio":6554}],[{"op":"place","depth":1,"move":true,"ratio":7864}],[{"op":"place","depth":1,"move":true,"ratio":9175}],[{"op":"place","depth":1,"move":true,"ratio":10486}],[{"op":"place","depth":1,"move":true,"ratio":11796}],[{"op":"place","depth":1,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":14418}],[{"op":"place","depth":1,"move":true,"ratio":15729}],[{"op":"place","depth":1,"move":true,"ratio":17039}],[{"op":"place","depth":1,"move":true,"ratio":18350}],[{"op":"place","depth":1,"move":true,"ratio":19661}],[{"op":"place","depth":1,"move":true,"ratio":20972}],[{"op":"place","depth":1,"move":true,"ratio":22282}],[{"op":"place","depth":1,"move":true,"ratio":23593}],[{"op":"place","depth":1,"move":true,"ratio":24904}],[{"op":"place","depth":1,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":27525}],[{"op":"place","depth":1,"move":true,"ratio":28836}],[{"op":"place","depth":1,"move":true,"ratio":30147}],[{"op":"place","depth":1,"move":true,"ratio":31457}],[{"op":"place","depth":1,"move":true,"ratio":32768}],[{"op":"place","depth":1,"move":true,"ratio":34079}],[{"op":"place","depth":1,"move":true,"ratio":35389}],[{"op":"place","depth":1,"move":true,"ratio":36700}],[{"op":"place","depth":1,"move":true,"ratio":38011}],[{"op":"place","depth":1,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":40632}],[{"op":"place","depth":1,"move":true,"ratio":41943}],[{"op":"place","depth":1,"move":true,"ratio":43254}],[{"op":"place","depth":1,"move":true,"ratio":44564}],[{"op":"place","depth":1,"move":true,"ratio":45875}],[{"op":"place","depth":1,"move":true,"ratio":47186}],[{"op":"place","depth":1,"move":true,"ratio":48497}],[{"op":"place","depth":1,"move":true,"ratio":49807}],[{"op":"place","depth":1,"move":true,"ratio":51118}],[{"op":"place","depth":1,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":53740}],[{"op":"place","depth":1,"move":true,"ratio":55050}],[{"op":"place","depth":1,"move":true,"ratio":56361}],[{"op":"place","depth":1,"move":true,"ratio":57672}],[{"op":"place","depth":1,"move":true,"ratio":58982}],[{"op":"place","depth":1,"move":true,"ratio":60293}],[{"op":"place","depth":1,"move":true,"ratio":61604}],[{"op":"place","depth":1,"move":true,"ratio":62915}],[{"op":"place","depth":1,"move":true,"ratio":64225}],[{"op":"remove","depth":1},{"op":"place","depth":1,"id":7,"m":[1,0,0,1,0.0,0.0]}]]},"labels":{},"root":[[{"op":"place","depth":3,"id":1,"m":[1,0,0,1,-5.0,-5.0],"events":{"enterFrame":"boxCounter = Number(boxCounter) + 1;\n   rotation = Number(rotation) + 10;\n   frame = Number(frame) + 1;\n   duplicateMovieClip(\"_parent.box\",\"box\" + boxCounter,16384 + boxCounter);\n   _parent[\"box\" + boxCounter]._rotation = rotation;\n   _parent[\"box\" + boxCounter].gotoAndStop(frame);","load":"boxCounter = 0;\n   rotation = 0;\n   frame = 1;\n   _parent.box._visible = 0;"}},{"op":"place","depth":1,"id":8,"m":[1,0,0,1,180.0,120.0],"name":"box"}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[{"op":"remove","depth":3}]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[]});
 </script>
 </body>
 </html>

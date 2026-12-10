@@ -40,7 +40,7 @@
 <main>
 <header><h1>testmovingmovie_flash5</h1><p>testmovingmovie_flash5.swf · 640×272 · 30 fps · 1 frame · Flash 5 · 2002-04-11</p></header>
 <div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
-<div class="notes"><strong>Not fully converted yet.</strong> This movie uses Flash features the canvas player does not support yet:<ul><li>character type not rendered yet: DefineButton2Tag</li><li>character type not rendered yet: DefineTextTag</li></ul></div>
+
 <h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Movie clip 1 (mousepositioncontroller) · frame 1<small>DefineSprite_1/frame_1/DoAction.as</small></h3><pre><code>set(<span class="string">&quot;../:mouse_x&quot;</span>,<span class="prop">_X</span>);
 set(<span class="string">&quot;../:mouse_y&quot;</span>,<span class="prop">_Y</span>);</code></pre></section><section class="script"><h3>Movie clip 1 (mousepositioncontroller) · frame 2<small>DefineSprite_1/frame_2/DoAction.as</small></h3><pre><code>set(<span class="string">&quot;../:mouse_x&quot;</span>,<span class="prop">_X</span>);
 set(<span class="string">&quot;../:mouse_y&quot;</span>,<span class="prop">_Y</span>);</code></pre></section><section class="script"><h3>Main timeline · frame 1<small>frame_1/DoAction.as</small></h3><pre><code>fscommand(<span class="string">&quot;showmenu&quot;</span>,<span class="number">0</span>);
@@ -187,6 +187,11 @@ var FlashPlayer = (function () {
     this.shape = key && player.scene.shapes[key] || null;
     this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
     this.ratio = 0;                    // shape tween position, 0..65535
+    this.field = key && player.scene.texts && player.scene.texts[key] || null;   // text field
+    this.button = key && player.scene.buttons && player.scene.buttons[key] || null;
+    this.buttonState = "up";
+    this.parts = null;                 // a button's characters: [{rec, clip}]
+    this.clipDepth = 0;                // > 0: this is a mask over depths up to clipDepth
     this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
     this.frame = -1;                   // 0-based current frame
     this.playing = true;
@@ -243,6 +248,21 @@ var FlashPlayer = (function () {
 
   Clip.prototype.enterFirstFrame = function () {
     if (this.frames) this.gotoFrame(0, true);
+    if (this.button && !this.parts) {
+      var self = this;
+      this.parts = this.button.records.slice().sort(function (a, b) { return a.depth - b.depth; })
+        .map(function (rec) {
+          var c = new Clip(self.player, rec.id, self);
+          c.depth = rec.depth; c.m = rec.m; c.cx = rec.cx || null; c.name = "";
+          if (c.frames) c.gotoFrame(0, true);
+          return { rec: rec, clip: c };
+        });
+    }
+    if (this.field && this.field.var && this.field.text) {
+      // a field shows its initial text by setting its variable, if that is unset
+      var v = this.player.fieldVar(this);
+      if (v && v.owner.vars[v.name] === undefined) v.owner.vars[v.name] = this.field.text;
+    }
     this.player.queue.push({ clip: this, event: "load" });
   };
 
@@ -282,6 +302,7 @@ var FlashPlayer = (function () {
           if (op.m) c.m = op.m;
           if (op.cx) c.cx = op.cx;
           if (op.ratio !== undefined) c.ratio = op.ratio;
+          if (op.clipDepth) c.clipDepth = op.clipDepth;
           this.addChild(c);
           continue;
         }
@@ -582,6 +603,26 @@ var FlashPlayer = (function () {
     var gks = this.globalKeys, ci = this.ci;
     Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
     this.compiled = new Map();
+    this.images = {};
+    Object.keys(scene.bitmaps || {}).forEach(function (id) {
+      var img = new Image();
+      img.src = scene.bitmaps[id];
+      this.images[id] = img;
+    }, this);
+    this.fontFamily = {};
+    Object.keys(scene.fonts || {}).forEach(function (id) {
+      var f = scene.fonts[id], family = "swf-font-" + scene.name + "-" + id;
+      this.fontFamily[id] = (f.woff ? '"' + family + '", ' : "") + (f.name ? '"' + f.name + '", ' : "") + "sans-serif";
+      if (f.woff && window.FontFace && document.fonts) {
+        new FontFace(family, "url(data:font/woff;base64," + f.woff + ")").load()
+          .then(function (face) { document.fonts.add(face); })
+          .catch(function () { /* falls back to the font's name, then sans-serif */ });
+      }
+    }, this);
+    this.focus = null;            // input text field being typed into
+    this.hover = null;            // button under the mouse
+    this.pressed = null;          // button the mouse went down on
+    this.buttonFns = {};
     this.errors = [];             // script errors, for checking a conversion
     this.start = performance.now();
     var dpr = window.devicePixelRatio || 1;
@@ -747,7 +788,7 @@ var FlashPlayer = (function () {
     var box = null, self = this;
     (function walk(c) {
       var wm = c.worldMatrix();
-      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      var b = c.shape || c.morph || c.field ? self.scene.bounds[String(c.id)] : null;
       if (b) {
         [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
           var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
@@ -758,6 +799,9 @@ var FlashPlayer = (function () {
             box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
           }
         });
+      }
+      if (c.parts) {  // a button measures as its current state
+        c.parts.forEach(function (part) { if (part.rec.states.indexOf(c.buttonState) >= 0) walk(part.clip); });
       }
       c.list.forEach(walk);
     })(clip);
@@ -772,19 +816,75 @@ var FlashPlayer = (function () {
   };
 
   Player.prototype.drawClip = function (clip, cx) {
-    var ctx = this.ctx, self = this;
+    var ctx = this.ctx, self = this, maskUntil = 0;
     if (clip.drawing) this.drawCommands(clip.drawing, cx);
     var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
     depths.forEach(function (depth) {
-      var c = clip.list.get(depth), m = c.m;
-      if (!c.visible) return;
-      var ccx = concatCx(c.cx, cx);
-      ctx.save();
-      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      if (c.shape) self.drawShape(c.id, c.shape, ccx);
-      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
-      self.drawClip(c, ccx);
-      ctx.restore();
+      var c = clip.list.get(depth);
+      if (maskUntil && depth > maskUntil) { ctx.restore(); maskUntil = 0; }
+      if (c.clipDepth) {
+        // a mask: not drawn itself; the depths above it, up to clipDepth, show only inside it
+        if (maskUntil) ctx.restore();
+        var outline = new Path2D();
+        self.addOutline(c, ctx.getTransform().multiply(new DOMMatrix(c.m)), outline);
+        ctx.save();
+        self.applyClip(outline);
+        maskUntil = c.clipDepth;
+        return;
+      }
+      self.drawChild(c, cx);
+    });
+    if (maskUntil) ctx.restore();
+  };
+
+  // Clip to a device-space outline while keeping the current transform.
+  Player.prototype.applyClip = function (outline) {
+    var ctx = this.ctx, t = ctx.getTransform();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clip(outline);
+    ctx.setTransform(t);
+  };
+
+  Player.prototype.drawChild = function (c, cx) {
+    if (!c.visible) return;
+    var ctx = this.ctx, m = c.m, self = this;
+    var ccx = concatCx(c.cx, cx);
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (c.shape) this.drawShape(c.id, c.shape, ccx);
+    else if (c.morph) this.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+    else if (c.field) this.drawField(c, ccx);
+    else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(c.buttonState) >= 0) self.drawChild(part.clip, ccx);
+      });
+    }
+    this.drawClip(c, ccx);
+    ctx.restore();
+  };
+
+  // Everything a clip draws, as one device-space outline (for masks and buttons' hit areas).
+  Player.prototype.addOutline = function (c, matrix, out, state) {
+    var self = this;
+    if (c.shape) {
+      c.shape.forEach(function (p, i) {
+        out.addPath(self.path(c.id, i, p.d), p.m ? matrix.multiply(new DOMMatrix(p.m)) : matrix);
+      });
+    } else if (c.morph) {
+      c.morph.forEach(function (p, i) { out.addPath(new Path2D(self.morphD(c.id, i, p, c.ratio / 65535)), matrix); });
+    } else if (c.field) {
+      var b = self.scene.bounds[String(c.id)], r = new Path2D();
+      r.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      out.addPath(r, matrix);
+    } else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(state || c.buttonState) >= 0) {
+          self.addOutline(part.clip, matrix.multiply(new DOMMatrix(part.clip.m)), out);
+        }
+      });
+    }
+    c.list.forEach(function (k) {
+      if (k.visible && !k.clipDepth) self.addOutline(k, matrix.multiply(new DOMMatrix(k.m)), out);
     });
   };
 
@@ -794,17 +894,22 @@ var FlashPlayer = (function () {
 
   // A shape tween: both outlines have the same commands, so blend their numbers.
   var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.morphD = function (id, i, p, t) {
+    var k = "m" + id + ":" + i;
+    var ends = this.paths[k] || (this.paths[k] = {
+      parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+    });
+    var d = ends.parts[0];
+    for (var j = 0; j < ends.a.length; j++) {
+      var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+      d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+    }
+    return d;
+  };
+
   Player.prototype.drawMorph = function (id, morph, t, cx) {
     for (var i = 0; i < morph.length; i++) {
-      var p = morph[i], k = "m" + id + ":" + i;
-      var ends = this.paths[k] || (this.paths[k] = {
-        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
-      });
-      var d = ends.parts[0];
-      for (var j = 0; j < ends.a.length; j++) {
-        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
-        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
-      }
+      var p = morph[i], d = this.morphD(id, i, p, t);
       var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
       var mixRgb = function (v) {
         if (!v) return v;
@@ -821,7 +926,21 @@ var FlashPlayer = (function () {
 
   Player.prototype.drawPath = function (p, path, cx) {
     var ctx = this.ctx;
+    if (p.m) { ctx.save(); ctx.transform(p.m[0], p.m[1], p.m[2], p.m[3], p.m[4], p.m[5]); }
     {
+      if (p.bitmap !== undefined) {
+        var img = this.images[p.bitmap];
+        if (img && img.complete && img.naturalWidth) {
+          var pat = ctx.createPattern(img, "repeat");
+          pat.setTransform(new DOMMatrix(p.bm));
+          ctx.save();
+          ctx.globalAlpha = cx ? Math.max(0, Math.min(1, cx.mult[3] + cx.add[3] / 255)) : 1;
+          ctx.imageSmoothingEnabled = !p.pixelated;
+          ctx.fillStyle = pat;
+          ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+          ctx.restore();
+        }
+      }
       if (p.fill) {
         ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
         ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
@@ -845,6 +964,176 @@ var FlashPlayer = (function () {
         }
       }
     }
+    if (p.m) ctx.restore();
+  };
+
+  // A text field's variable: {owner clip, name}. "name", "/path:name" and "path.name" forms.
+  Player.prototype.fieldVar = function (c) {
+    var s = String(c.field.var), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+    var owner = at < 0 ? c.parent : this.resolve(c.parent, s.slice(0, at) || "/");
+    return owner ? { owner: owner, name: key(owner, at < 0 ? s : s.slice(at + 1)) } : null;
+  };
+
+  Player.prototype.drawField = function (c, cx) {
+    var f = c.field, ctx = this.ctx, b = f.bounds, value;
+    if (f.var) {
+      var v = this.fieldVar(c);
+      value = v ? v.owner.vars[v.name] : undefined;
+    } else {
+      value = c.vars[key(c, "text")];
+      if (value === undefined) value = f.text;
+    }
+    var text = value === undefined || value === null ? "" : String(value);
+    if (f.password) text = text.replace(/./g, "*");
+    var focused = this.focus === c;
+    if (f.html) text = text.replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    var w = b[2] - b[0], h = b[3] - b[1];
+    ctx.save();
+    if (f.border) {
+      ctx.fillStyle = colour("#ffffff", 1, cx); ctx.fillRect(b[0], b[1], w, h);
+      ctx.strokeStyle = colour("#000000", 1, cx); ctx.lineWidth = 1; ctx.strokeRect(b[0], b[1], w, h);
+    }
+    var clip = new Path2D(); clip.rect(b[0], b[1], w, h); ctx.clip(clip);
+    ctx.font = f.size + "px " + (this.fontFamily[f.font] || "sans-serif");
+    ctx.fillStyle = colour(f.color.slice(0, 3), f.color[3] / 255, cx);
+    ctx.textBaseline = "alphabetic";
+    var inner = w - 4 - f.margin[0] - f.margin[1], lines = [];
+    text.split(/\r\n|\r|\n/).forEach(function (para, i) {
+      if (!f.multiline && i > 0) { lines[lines.length - 1] += " " + para; return; }
+      if (!f.wrap) { lines.push(para); return; }
+      var line = "";
+      para.split(/(\s+)/).forEach(function (word) {
+        if (line && ctx.measureText(line + word).width > inner && word.trim()) { lines.push(line.replace(/\s+$/, "")); line = word.replace(/^\s+/, ""); }
+        else line += word;
+      });
+      lines.push(line);
+    });
+    var lineHeight = f.size * 1.15 + f.leading, y = b[1] + 2 + f.size * 0.9;
+    lines.forEach(function (line, i) {
+      var lw = ctx.measureText(line).width, x = b[0] + 2 + f.margin[0];
+      if (f.align === 1) x = b[2] - 2 - f.margin[1] - lw;
+      else if (f.align === 2) x = b[0] + 2 + f.margin[0] + (inner - lw) / 2;
+      ctx.fillText(line, x, y);
+      // a blinking caret after the text of a focused input field
+      if (focused && i === lines.length - 1 && Math.floor(performance.now() / 530) % 2 === 0) {
+        ctx.fillRect(x + lw + 1, y - f.size * 0.85, 1, f.size);
+      }
+      y += lineHeight;
+    });
+    ctx.restore();
+  };
+
+  /* input text fields */
+
+  Player.prototype.fieldAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var found = null, self = this;
+    (function search(clip, matrix) {
+      clip.list.forEach(function (c) {
+        if (!c.visible || c.removed || c.clipDepth) return;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.field && c.field.input) {
+          var area = new Path2D();
+          self.addOutline(c, m, area);
+          if (probe.isPointInPath(area, x, y)) found = c;
+        }
+        search(c, m);
+      });
+    })(this.root, new DOMMatrix());
+    return found;
+  };
+
+  // The variable a field shows: {owner, name}; a field with none keeps its own "text".
+  Player.prototype.fieldTarget = function (c) {
+    return c.field.var ? this.fieldVar(c) : { owner: c, name: key(c, "text") };
+  };
+
+  // Typing goes through a hidden textarea, so keyboards on phones and input methods work.
+  Player.prototype.focusField = function (c) {
+    this.focus = c || null;
+    var ta = this.textInput, self = this;
+    if (!c) { if (ta && document.activeElement === ta) ta.blur(); return; }
+    if (!ta) {
+      ta = this.textInput = document.createElement("textarea");
+      ta.setAttribute("aria-label", "Text field");
+      ta.setAttribute("autocomplete", "off");
+      ta.spellcheck = false;
+      ta.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;resize:none;";
+      document.body.appendChild(ta);
+      ta.addEventListener("input", function () {
+        var t = self.focus && self.fieldTarget(self.focus);
+        if (t) t.owner.vars[t.name] = ta.value.replace(/\r?\n/g, "\r");
+      });
+      ta.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !(self.focus && self.focus.field.multiline)) e.preventDefault();
+      });
+      ta.addEventListener("blur", function () { self.focus = null; });
+    }
+    var t = this.fieldTarget(c), v = t ? t.owner.vars[t.name] : "";
+    ta.value = v === undefined || v === null ? "" : String(v).replace(/\r/g, "\n");
+    ta.maxLength = c.field.maxLength || 524288;
+    var r = this.canvas.getBoundingClientRect();
+    ta.style.left = r.left + "px"; ta.style.top = r.top + "px";
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+
+  /* buttons */
+
+  // The topmost button whose hit area is under (x, y), in stage coordinates.
+  Player.prototype.buttonAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var self = this;
+    function search(clip, matrix) {
+      var depths = Array.from(clip.list.keys()).sort(function (a, b) { return b - a; });
+      for (var i = 0; i < depths.length; i++) {
+        var c = clip.list.get(depths[i]);
+        if (!c.visible || c.removed || c.clipDepth) continue;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.parts) {
+          var area = new Path2D();
+          self.addOutline(c, m, area, "hit");
+          if (probe.isPointInPath(area, x, y)) return c;
+        } else {
+          var found = search(c, m);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    return search(this.root, new DOMMatrix());
+  };
+
+  Player.prototype.fireButton = function (b, event) {
+    if (!event || !b.button.events[event]) return;
+    var fns = this.buttonFns[b.id] || (this.buttonFns[b.id] = this.compileEvents(b.button.events));
+    // a button's handlers run in the timeline that holds the button
+    this.run(b.parent, fns[event]);
+  };
+
+  Player.prototype.pointer = function (type) {
+    var hit = this.buttonAt(this.mouse.x, this.mouse.y), was = this.hover, pressed = this.pressed;
+    if (was && was.removed) was = this.hover = null;
+    if (pressed && pressed.removed) pressed = this.pressed = null;
+    if (hit !== was) {
+      if (was) { was.buttonState = "up"; this.fireButton(was, pressed === was ? "dragOut" : pressed ? null : "rollOut"); }
+      if (hit) {
+        hit.buttonState = pressed === hit ? "down" : pressed ? "up" : "over";
+        this.fireButton(hit, pressed === hit ? "dragOver" : pressed ? null : "rollOver");
+      }
+      this.hover = hit;
+    }
+    if (type === "down" && !hit) this.focusField(this.fieldAt(this.mouse.x, this.mouse.y));
+    var overField = !hit && this.fieldAt(this.mouse.x, this.mouse.y);
+    if (type === "down" && hit) { this.pressed = hit; hit.buttonState = "down"; this.fireButton(hit, "press"); }
+    if (type === "up" && pressed) {
+      this.pressed = null;
+      if (hit === pressed) { pressed.buttonState = "over"; this.fireButton(pressed, "release"); }
+      else { pressed.buttonState = "up"; this.fireButton(pressed, "releaseOutside"); }
+    }
+    this.canvas.style.cursor = hit ? "pointer" : overField ? "text" : "";
+    this.flush();
   };
 
   // Drawing API: strokes are drawn as they go, fills close on endFill.
@@ -931,7 +1220,12 @@ var FlashPlayer = (function () {
       mbord: function (s) { return String(s).charCodeAt(0); },
       mblength: function (s) { return String(s).length; },
       mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
-      getURL: function (url, win) { window.open(url, win || "_self"); },
+      // Links to the web open in a new tab; relative ones (files next to the old SWF) are gone.
+      getURL: function (url) {
+        var u = String(url);
+        if (/^https?:\/\//i.test(u)) window.open(u, "_blank", "noopener");
+        else console.warn("getURL(" + u + "): not available in this conversion");
+      },
       fscommand: function () {},
       play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
       gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
@@ -997,14 +1291,18 @@ var FlashPlayer = (function () {
       pos(e);
       if (player.drag) player.updateDrag();
       player.root.dispatch("mouseMove"); player.flush();
+      player.pointer("move");
     });
     canvas.addEventListener("mousedown", function (e) {
+      e.preventDefault(); // keep focus where the player puts it (a text field), and no text selection
       pos(e); player.mouse.down = true;
       player.root.dispatch("mouseDown"); player.flush();
+      player.pointer("down");
     });
     window.addEventListener("mouseup", function (e) {
       pos(e); player.mouse.down = false;
       player.root.dispatch("mouseUp"); player.flush();
+      player.pointer("up");
     });
     window.addEventListener("keydown", function (e) {
       player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
@@ -1052,7 +1350,7 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"testmovingmovie_flash5","version":5,"width":640.0,"height":272.0,"fps":30.0,"bg":"#ffffff","shapes":{"4":[{"d":"M70.0 13.0 L-70.0 13.0 -70.0 -13.0 70.0 -13.0 70.0 13.0","fill":"#dc9203","fillAlpha":1.0,"evenodd":true}],"5":[{"d":"M-70.0 -14.3 L70.0 -14.3 70.0 14.3 -70.0 14.3 -70.0 -14.3","fill":"#fba413","fillAlpha":1.0,"evenodd":true}],"6":[{"d":"M-70.0 -11.7 L70.0 -11.7 70.0 11.7 -70.0 11.7 -70.0 -11.7","fill":"#bc7603","fillAlpha":1.0,"evenodd":true}],"8":[{"d":"M70.0 13.0 L-70.0 13.0 -70.0 -13.0 70.0 -13.0 70.0 13.0","fill":"#046494","fillAlpha":1.0,"evenodd":true}],"9":[{"d":"M-70.0 -14.3 L70.0 -14.3 70.0 14.3 -70.0 14.3 -70.0 -14.3","fill":"#068ec8","fillAlpha":1.0,"evenodd":true}],"10":[{"d":"M-70.0 -11.7 L70.0 -11.7 70.0 11.7 -70.0 11.7 -70.0 -11.7","fill":"#045b80","fillAlpha":1.0,"evenodd":true}]},"morphs":{},"bounds":{"4":[-70.0,-13.0,70.0,13.0],"5":[-70.0,-14.3,70.0,14.3],"6":[-70.0,-11.7,70.0,11.7],"8":[-70.0,-13.0,70.0,13.0],"9":[-70.0,-14.3,70.0,14.3],"10":[-70.0,-11.7,70.0,11.7]},"sprites":{"1":[[{"op":"script","src":"set(\"../:mouse_x\",_X);\nset(\"../:mouse_y\",_Y);"}],[{"op":"script","src":"set(\"../:mouse_x\",_X);\nset(\"../:mouse_y\",_Y);"}]],"16":[[{"op":"place","depth":15,"id":7,"m":[1,0,0,1,490.0,0.0]},{"op":"place","depth":13,"id":11,"m":[1,0,0,1,350.0,0.0]},{"op":"place","depth":11,"id":12,"m":[1,0,0,1,210.0,0.0]},{"op":"place","depth":9,"id":13,"m":[1,0,0,1,-70.0,0.0]},{"op":"place","depth":7,"id":7,"m":[1,0,0,1,-350.0,0.0]},{"op":"place","depth":5,"id":14,"m":[1,0,0,1,70.0,0.0]},{"op":"place","depth":3,"id":15,"m":[1,0,0,1,-210.0,0.0]},{"op":"place","depth":1,"id":11,"m":[1,0,0,1,-490.0,0.0]}]],"17":[[]]},"labels":{},"root":[[{"op":"script","src":"fscommand(\"showmenu\",0);\nfscommand(\"allowscale\",0);\nduplicateMovieClip(\"content\",\"content2\",16384);\nmoviewidth = content._width;\nstarting_x = content._x;\nstarting_y = content._y;\nstartingwidth = content._width;\ncontent2._x = starting_x + startingwidth;"},{"op":"place","depth":20,"id":1,"m":[1,0,0,1,320.0,136.0],"name":"mousepositioncontroller"},{"op":"place","depth":19,"id":3,"m":[1,0,0,1,-108.0,-20.75]},{"op":"place","depth":3,"id":16,"m":[1,0,0,1,320.0,136.0],"name":"content"},{"op":"place","depth":1,"id":17,"m":[1,0,0,1,0.0,-15.0],"events":{"enterFrame":"contentwidth = _parent.content._width;\n   oldcontent_x = _parent.content._x;\n   oldcontent2_x = _parent.content2._x;\n   count = 0;\n   basemovement = 5;\n   speedvariations = 10;\n   speed = - speedvariations / 2;\n   moviewidth = 640;\n   increments = moviewidth / speedvariations;\n   currentincrementcounter = moviewidth;\n   while(speedvariations >= count)\n   {\n      if(_parent._mousex >= currentincrementcounter - increments)\n      {\n         count = Number(speedvariations) + 1;\n      }\n      speed = Number(speed) + 1;\n      currentincrementcounter -= increments;\n      count = Number(count) + 1;\n   }\n   setProperty(\"../content\",\"_X\", Number(oldcontent_x) + Number(basemovement * speed));\n   setProperty(\"../content2\",\"_X\", Number(oldcontent2_x) + Number(basemovement * speed));\n   newcontent_x = getProperty(\"../content\",\"_X\");\n   newcontent2_x = getProperty(\"../content2\",\"_X\");\n   if(Number(oldcontent_x) < Number(- contentwidth * 0.5))\n   {\n      setProperty(\"../content\",\"_X\", Number(newcontent_x) + Number(contentwidth * 2));\n   }\n   else if(Number(Number(eval(\"../:moviewidth\")) + Number(contentwidth * 0.5)) < Number(oldcontent_x))\n   {\n      setProperty(\"../content\",\"_X\", newcontent_x - contentwidth * 2);\n   }\n   if(Number(oldcontent2_x) < Number(- contentwidth * 0.5))\n   {\n      setProperty(\"../content2\",\"_X\", Number(newcontent2_x) + Number(contentwidth * 2));\n   }\n   else if(Number(Number(eval(\"../:moviewidth\")) + Number(contentwidth * 0.5)) < Number(oldcontent2_x))\n   {\n      setProperty(\"../content2\",\"_X\", newcontent2_x - contentwidth * 2);\n   }"}}]],"warnings":["character type not rendered yet: DefineButton2Tag","character type not rendered yet: DefineTextTag"]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"testmovingmovie_flash5","version":5,"width":640.0,"height":272.0,"fps":30.0,"bg":"#ffffff","shapes":{"3":[{"d":"M29.75 -6.15 L29.75 0.0 3.95 0.0 3.95 -36.35 11.35 -36.35 11.35 -6.15 29.75 -6.15","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,0.0,9.25]},{"d":"M17.9 -20.15 Q16.4 -21.75 14.25 -21.75 11.95 -21.75 10.45 -20.1 8.95 -18.4 8.95 -15.55 L19.45 -15.55 Q19.4 -18.6 17.9 -20.15 M5.1 -23.4 Q8.55 -27.15 13.8 -27.15 19.75 -27.15 23.15 -23.2 26.6 -19.3 26.45 -11.25 L8.85 -11.25 Q8.9 -8.1 10.55 -6.35 12.15 -4.65 14.6 -4.65 16.25 -4.65 17.35 -5.55 18.5 -6.45 19.05 -8.45 L26.05 -7.25 Q24.7 -3.4 21.8 -1.4 18.9 0.6 14.5 0.6 7.6 0.6 4.25 -3.9 1.65 -7.55 1.65 -13.05 1.65 -19.65 5.1 -23.4","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,6.1,9.25]},{"d":"M7.85 -36.2 Q9.75 -37.25 12.7 -37.25 15.7 -37.25 18.55 -36.35 L17.6 -31.45 14.4 -31.85 Q12.85 -31.85 12.2 -31.15 11.55 -30.45 11.55 -28.4 L11.55 -26.55 16.8 -26.55 16.8 -21.0 11.55 -21.0 11.55 0.0 4.5 0.0 4.5 -21.0 0.6 -21.0 0.6 -26.55 4.5 -26.55 4.5 -28.55 Q4.5 -31.9 5.25 -33.55 5.95 -35.2 7.85 -36.2","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,11.65,9.25]},{"d":"M15.85 -26.55 L15.85 -20.95 11.05 -20.95 11.05 -10.25 Q11.05 -7.0 11.2 -6.45 11.35 -5.9 11.85 -5.55 12.3 -5.2 13.0 -5.2 14.0 -5.2 15.85 -5.9 L16.45 -0.45 Q14.0 0.6 10.9 0.6 9.0 0.6 7.45 0.0 5.95 -0.65 5.25 -1.65 4.5 -2.7 4.25 -4.4 4.0 -5.65 4.0 -9.35 L4.0 -20.95 0.8 -20.95 0.8 -26.55 4.0 -26.55 4.0 -31.8 11.05 -35.9 11.05 -26.55 15.85 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,14.7,9.25]},{"d":"M14.3 -37.25 L5.1 0.65 -0.05 0.65 9.0 -37.25 14.3 -37.25","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,18.05,9.25]},{"d":"M22.35 -30.3 L16.95 -30.45 11.15 -30.45 11.15 -21.15 16.65 -21.15 23.3 -21.6 Q24.6 -22.05 25.35 -23.15 26.1 -24.25 26.1 -25.9 26.1 -27.75 25.15 -28.85 24.15 -30.0 22.35 -30.3 M32.15 -32.15 Q33.75 -29.6 33.75 -26.35 33.75 -22.25 31.3 -19.55 28.9 -16.85 24.05 -16.15 26.45 -14.75 28.05 -13.1 29.6 -11.4 32.25 -7.15 L36.7 0.0 27.85 0.0 22.5 -7.95 Q19.65 -12.25 18.6 -13.35 L16.4 -14.85 12.65 -15.3 11.15 -15.3 11.15 0.0 3.75 0.0 3.75 -36.65 19.35 -36.65 Q25.2 -36.65 27.9 -35.65 30.55 -34.65 32.15 -32.15","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,20.85,9.25]},{"d":"M10.7 -26.55 L10.7 0.0 3.7 0.0 3.7 -26.55 10.7 -26.55 M3.7 -30.15 L3.7 -36.65 10.7 -36.65 10.7 -30.15 3.7 -30.15","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,28.05,9.25]},{"d":"M28.0 -26.55 L28.0 -2.7 Q28.0 2.0 27.25 4.3 26.45 6.65 25.05 7.95 23.65 9.3 21.35 10.05 19.0 10.8 15.4 10.8 8.65 10.8 5.85 8.5 3.0 6.15 3.0 2.6 L3.05 1.75 11.05 2.75 Q11.25 4.15 12.0 4.65 13.0 5.4 15.15 5.4 17.9 5.4 19.25 4.6 20.2 4.05 20.65 2.8 21.0 1.95 21.0 -0.4 L21.0 -4.3 Q17.85 0.0 13.05 0.0 7.7 0.0 4.55 -4.5 2.1 -8.1 2.1 -13.4 2.1 -20.1 5.35 -23.6 8.55 -27.15 13.3 -27.15 18.25 -27.15 21.45 -22.8 L21.45 -26.55 28.0 -26.55 M9.3 -13.8 Q9.3 -9.6 10.95 -7.6 12.6 -5.65 15.0 -5.65 17.55 -5.65 19.35 -7.65 21.1 -9.7 21.1 -13.65 21.1 -17.75 19.4 -19.75 17.7 -21.75 15.1 -21.75 12.6 -21.75 10.95 -19.8 9.3 -17.85 9.3 -13.8","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,30.85,9.25]},{"d":"M10.7 -36.65 L10.7 -23.15 Q14.1 -27.15 18.8 -27.15 21.25 -27.15 23.2 -26.25 25.15 -25.35 26.15 -23.95 27.1 -22.55 27.5 -20.85 27.85 -19.15 27.85 -15.55 L27.85 0.0 20.8 0.0 20.8 -14.0 Q20.8 -18.2 20.4 -19.3 20.0 -20.45 19.0 -21.1 18.0 -21.75 16.45 -21.75 14.7 -21.75 13.35 -20.9 11.95 -20.05 11.35 -18.35 10.7 -16.65 10.7 -13.3 L10.7 0.0 3.65 0.0 3.65 -36.65 10.7 -36.65","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,36.95,9.25]},{"d":"M15.85 -26.55 L15.85 -20.95 11.05 -20.95 11.05 -10.25 Q11.05 -7.0 11.2 -6.45 11.35 -5.9 11.85 -5.55 12.3 -5.2 13.0 -5.2 14.0 -5.2 15.85 -5.9 L16.45 -0.45 Q14.0 0.6 10.9 0.6 9.0 0.6 7.45 0.0 5.95 -0.65 5.25 -1.65 4.5 -2.7 4.25 -4.4 4.0 -5.65 4.0 -9.35 L4.0 -20.95 0.8 -20.95 0.8 -26.55 4.0 -26.55 4.0 -31.8 11.05 -35.9 11.05 -26.55 15.85 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,43.05,9.25]},{"d":"M34.25 -26.55 L26.95 -24.8 Q26.3 -27.65 24.25 -29.3 22.15 -30.95 19.2 -30.95 15.15 -30.95 12.6 -28.0 10.05 -25.1 10.05 -18.55 10.05 -11.6 12.55 -8.65 15.05 -5.7 19.05 -5.7 22.0 -5.7 24.15 -7.55 26.25 -9.45 27.2 -13.45 L34.35 -11.2 Q32.7 -5.2 28.9 -2.25 25.05 0.65 19.15 0.65 11.85 0.65 7.15 -4.35 2.45 -9.35 2.45 -18.0 2.45 -27.15 7.15 -32.2 11.9 -37.25 19.6 -37.25 26.3 -37.25 30.5 -33.3 33.0 -30.95 34.25 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,49.2,9.25]},{"d":"M15.75 -27.15 Q21.75 -27.15 25.6 -23.2 29.45 -19.3 29.45 -13.35 29.45 -7.3 25.6 -3.35 21.7 0.6 15.8 0.6 12.15 0.6 8.85 -1.05 5.5 -2.7 3.8 -5.85 2.05 -9.05 2.05 -13.65 2.05 -17.15 3.8 -20.4 5.5 -23.7 8.7 -25.4 11.85 -27.15 15.75 -27.15 M9.25 -13.25 Q9.25 -9.3 11.15 -7.2 13.0 -5.1 15.75 -5.1 18.5 -5.1 20.4 -7.2 22.25 -9.3 22.25 -13.3 22.25 -17.2 20.4 -19.3 18.5 -21.4 15.75 -21.4 13.0 -21.4 11.15 -19.3 9.25 -17.2 9.25 -13.25","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,56.4,9.25]},{"d":"M10.15 -26.55 L10.15 -22.65 Q13.65 -27.15 18.9 -27.15 21.25 -27.15 23.15 -26.3 25.1 -25.45 26.1 -24.15 27.05 -22.85 27.45 -21.2 27.85 -19.55 27.85 -16.5 L27.85 0.0 20.8 0.0 20.8 -13.55 Q20.8 -17.85 20.35 -19.1 19.9 -20.35 18.9 -21.05 17.9 -21.75 16.45 -21.75 14.65 -21.75 13.2 -20.75 11.75 -19.75 11.2 -18.1 10.65 -16.45 10.65 -12.0 L10.65 0.0 3.65 0.0 3.65 -26.55 10.15 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,62.5,9.25]},{"d":"M15.85 -26.55 L15.85 -20.95 11.05 -20.95 11.05 -10.25 Q11.05 -7.0 11.2 -6.45 11.35 -5.9 11.85 -5.55 12.3 -5.2 13.0 -5.2 14.0 -5.2 15.85 -5.9 L16.45 -0.45 Q14.0 0.6 10.9 0.6 9.0 0.6 7.45 0.0 5.95 -0.65 5.25 -1.65 4.5 -2.7 4.25 -4.4 4.0 -5.65 4.0 -9.35 L4.0 -20.95 0.8 -20.95 0.8 -26.55 4.0 -26.55 4.0 -31.8 11.05 -35.9 11.05 -26.55 15.85 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,68.6,9.25]},{"d":"M9.9 -26.55 L9.9 -22.75 Q11.6 -25.45 12.95 -26.3 14.25 -27.15 15.95 -27.15 18.35 -27.15 20.6 -25.8 L18.4 -19.7 Q16.65 -20.85 15.1 -20.85 13.65 -20.85 12.6 -20.0 11.6 -19.2 11.0 -17.1 10.4 -14.95 10.4 -8.2 L10.4 0.0 3.4 0.0 3.4 -26.55 9.9 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,71.95,9.25]},{"d":"M15.75 -27.15 Q21.75 -27.15 25.6 -23.2 29.45 -19.3 29.45 -13.35 29.45 -7.3 25.6 -3.35 21.7 0.6 15.8 0.6 12.15 0.6 8.85 -1.05 5.5 -2.7 3.8 -5.85 2.05 -9.05 2.05 -13.65 2.05 -17.15 3.8 -20.4 5.5 -23.7 8.7 -25.4 11.85 -27.15 15.75 -27.15 M9.25 -13.25 Q9.25 -9.3 11.15 -7.2 13.0 -5.1 15.75 -5.1 18.5 -5.1 20.4 -7.2 22.25 -9.3 22.25 -13.3 22.25 -17.2 20.4 -19.3 18.5 -21.4 15.75 -21.4 13.0 -21.4 11.15 -19.3 9.25 -17.2 9.25 -13.25","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,75.85,9.25]},{"d":"M10.7 -36.65 L10.7 0.0 3.7 0.0 3.7 -36.65 10.7 -36.65","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,81.95,9.25]},{"d":"M10.7 -36.65 L10.7 0.0 3.7 0.0 3.7 -36.65 10.7 -36.65","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,84.75,9.25]},{"d":"M17.9 -20.15 Q16.4 -21.75 14.25 -21.75 11.95 -21.75 10.45 -20.1 8.95 -18.4 8.95 -15.55 L19.45 -15.55 Q19.4 -18.6 17.9 -20.15 M5.1 -23.4 Q8.55 -27.15 13.8 -27.15 19.75 -27.15 23.15 -23.2 26.6 -19.3 26.45 -11.25 L8.85 -11.25 Q8.9 -8.1 10.55 -6.35 12.15 -4.65 14.6 -4.65 16.25 -4.65 17.35 -5.55 18.5 -6.45 19.05 -8.45 L26.05 -7.25 Q24.7 -3.4 21.8 -1.4 18.9 0.6 14.5 0.6 7.6 0.6 4.25 -3.9 1.65 -7.55 1.65 -13.05 1.65 -19.65 5.1 -23.4","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,87.55,9.25]},{"d":"M9.9 -26.55 L9.9 -22.75 Q11.6 -25.45 12.95 -26.3 14.25 -27.15 15.95 -27.15 18.35 -27.15 20.6 -25.8 L18.4 -19.7 Q16.65 -20.85 15.1 -20.85 13.65 -20.85 12.6 -20.0 11.6 -19.2 11.0 -17.1 10.4 -14.95 10.4 -8.2 L10.4 0.0 3.4 0.0 3.4 -26.55 9.9 -26.55","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.1953,0.0,0.0,0.1953,93.1,9.25]}],"4":[{"d":"M70.0 13.0 L-70.0 13.0 -70.0 -13.0 70.0 -13.0 70.0 13.0","fill":"#dc9203","fillAlpha":1.0,"evenodd":true}],"5":[{"d":"M-70.0 -14.3 L70.0 -14.3 70.0 14.3 -70.0 14.3 -70.0 -14.3","fill":"#fba413","fillAlpha":1.0,"evenodd":true}],"6":[{"d":"M-70.0 -11.7 L70.0 -11.7 70.0 11.7 -70.0 11.7 -70.0 -11.7","fill":"#bc7603","fillAlpha":1.0,"evenodd":true}],"8":[{"d":"M70.0 13.0 L-70.0 13.0 -70.0 -13.0 70.0 -13.0 70.0 13.0","fill":"#046494","fillAlpha":1.0,"evenodd":true}],"9":[{"d":"M-70.0 -14.3 L70.0 -14.3 70.0 14.3 -70.0 14.3 -70.0 -14.3","fill":"#068ec8","fillAlpha":1.0,"evenodd":true}],"10":[{"d":"M-70.0 -11.7 L70.0 -11.7 70.0 11.7 -70.0 11.7 -70.0 -11.7","fill":"#045b80","fillAlpha":1.0,"evenodd":true}]},"morphs":{},"bounds":{"3":[0.75,1.95,103.25,11.35],"4":[-70.0,-13.0,70.0,13.0],"5":[-70.0,-14.3,70.0,14.3],"6":[-70.0,-11.7,70.0,11.7],"8":[-70.0,-13.0,70.0,13.0],"9":[-70.0,-14.3,70.0,14.3],"10":[-70.0,-11.7,70.0,11.7]},"sprites":{"1":[[{"op":"script","src":"set(\"../:mouse_x\",_X);\nset(\"../:mouse_y\",_Y);"}],[{"op":"script","src":"set(\"../:mouse_x\",_X);\nset(\"../:mouse_y\",_Y);"}]],"16":[[{"op":"place","depth":15,"id":7,"m":[1,0,0,1,490.0,0.0]},{"op":"place","depth":13,"id":11,"m":[1,0,0,1,350.0,0.0]},{"op":"place","depth":11,"id":12,"m":[1,0,0,1,210.0,0.0]},{"op":"place","depth":9,"id":13,"m":[1,0,0,1,-70.0,0.0]},{"op":"place","depth":7,"id":7,"m":[1,0,0,1,-350.0,0.0]},{"op":"place","depth":5,"id":14,"m":[1,0,0,1,70.0,0.0]},{"op":"place","depth":3,"id":15,"m":[1,0,0,1,-210.0,0.0]},{"op":"place","depth":1,"id":11,"m":[1,0,0,1,-490.0,0.0]}]],"17":[[]]},"labels":{},"root":[[{"op":"script","src":"fscommand(\"showmenu\",0);\nfscommand(\"allowscale\",0);\nduplicateMovieClip(\"content\",\"content2\",16384);\nmoviewidth = content._width;\nstarting_x = content._x;\nstarting_y = content._y;\nstartingwidth = content._width;\ncontent2._x = starting_x + startingwidth;"},{"op":"place","depth":20,"id":1,"m":[1,0,0,1,320.0,136.0],"name":"mousepositioncontroller"},{"op":"place","depth":19,"id":3,"m":[1,0,0,1,-108.0,-20.75]},{"op":"place","depth":3,"id":16,"m":[1,0,0,1,320.0,136.0],"name":"content"},{"op":"place","depth":1,"id":17,"m":[1,0,0,1,0.0,-15.0],"events":{"enterFrame":"contentwidth = _parent.content._width;\n   oldcontent_x = _parent.content._x;\n   oldcontent2_x = _parent.content2._x;\n   count = 0;\n   basemovement = 5;\n   speedvariations = 10;\n   speed = - speedvariations / 2;\n   moviewidth = 640;\n   increments = moviewidth / speedvariations;\n   currentincrementcounter = moviewidth;\n   while(speedvariations >= count)\n   {\n      if(_parent._mousex >= currentincrementcounter - increments)\n      {\n         count = Number(speedvariations) + 1;\n      }\n      speed = Number(speed) + 1;\n      currentincrementcounter -= increments;\n      count = Number(count) + 1;\n   }\n   setProperty(\"../content\",\"_X\", Number(oldcontent_x) + Number(basemovement * speed));\n   setProperty(\"../content2\",\"_X\", Number(oldcontent2_x) + Number(basemovement * speed));\n   newcontent_x = getProperty(\"../content\",\"_X\");\n   newcontent2_x = getProperty(\"../content2\",\"_X\");\n   if(Number(oldcontent_x) < Number(- contentwidth * 0.5))\n   {\n      setProperty(\"../content\",\"_X\", Number(newcontent_x) + Number(contentwidth * 2));\n   }\n   else if(Number(Number(eval(\"../:moviewidth\")) + Number(contentwidth * 0.5)) < Number(oldcontent_x))\n   {\n      setProperty(\"../content\",\"_X\", newcontent_x - contentwidth * 2);\n   }\n   if(Number(oldcontent2_x) < Number(- contentwidth * 0.5))\n   {\n      setProperty(\"../content2\",\"_X\", Number(newcontent2_x) + Number(contentwidth * 2));\n   }\n   else if(Number(Number(eval(\"../:moviewidth\")) + Number(contentwidth * 0.5)) < Number(oldcontent2_x))\n   {\n      setProperty(\"../content2\",\"_X\", newcontent2_x - contentwidth * 2);\n   }"}}]],"bitmaps":{},"texts":{},"buttons":{"7":{"records":[{"id":4,"depth":1,"states":["up"],"m":[1,0,0,1,0.0,0.0]},{"id":5,"depth":1,"states":["over"],"m":[1,0,0,1,0.0,0.0]},{"id":6,"depth":1,"states":["down"],"m":[1,0,0,1,0.0,0.0]},{"id":4,"depth":1,"states":["hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{},"menu":false},"11":{"records":[{"id":8,"depth":1,"states":["up"],"m":[1,0,0,1,0.0,0.0]},{"id":9,"depth":1,"states":["over"],"m":[1,0,0,1,0.0,0.0]},{"id":10,"depth":1,"states":["down"],"m":[1,0,0,1,0.0,0.0]},{"id":8,"depth":1,"states":["hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{},"menu":false},"12":{"records":[{"id":4,"depth":1,"states":["up"],"m":[1,0,0,1,0.0,0.0]},{"id":5,"depth":1,"states":["over"],"m":[1,0,0,1,0.0,0.0]},{"id":6,"depth":1,"states":["down"],"m":[1,0,0,1,0.0,0.0]},{"id":4,"depth":1,"states":["hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{},"menu":false},"13":{"records":[{"id":4,"depth":1,"states":["up"],"m":[1,0,0,1,0.0,0.0]},{"id":5,"depth":1,"states":["over"],"m":[1,0,0,1,0.0,0.0]},{"id":6,"depth":1,"states":["down"],"m":[1,0,0,1,0.0,0.0]},{"id":4,"depth":1,"states":["hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{},"menu":false},"14":{"records":[{"id":8,"depth":1,"states":["up"],"m":[1,0,0,1,0.0,0.0]},{"id":9,"depth":1,"states":["over"],"m":[1,0,0,1,0.0,0.0]},{"id":10,"depth":1,"states":["down"],"m":[1,0,0,1,0.0,0.0]},{"id":8,"depth":1,"states":["hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{},"menu":false},"15":{"records":[{"id":8,"depth":1,"states":["up"],"m":[1,0,0,1,0.0,0.0]},{"id":9,"depth":1,"states":["over"],"m":[1,0,0,1,0.0,0.0]},{"id":10,"depth":1,"states":["down"],"m":[1,0,0,1,0.0,0.0]},{"id":8,"depth":1,"states":["hit"],"m":[1,0,0,1,0.0,0.0]}],"events":{},"menu":false}},"fonts":{},"warnings":[]});
 </script>
 </body>
 </html>

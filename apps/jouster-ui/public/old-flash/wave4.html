@@ -171,6 +171,11 @@ var FlashPlayer = (function () {
     this.shape = key && player.scene.shapes[key] || null;
     this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
     this.ratio = 0;                    // shape tween position, 0..65535
+    this.field = key && player.scene.texts && player.scene.texts[key] || null;   // text field
+    this.button = key && player.scene.buttons && player.scene.buttons[key] || null;
+    this.buttonState = "up";
+    this.parts = null;                 // a button's characters: [{rec, clip}]
+    this.clipDepth = 0;                // > 0: this is a mask over depths up to clipDepth
     this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
     this.frame = -1;                   // 0-based current frame
     this.playing = true;
@@ -227,6 +232,21 @@ var FlashPlayer = (function () {
 
   Clip.prototype.enterFirstFrame = function () {
     if (this.frames) this.gotoFrame(0, true);
+    if (this.button && !this.parts) {
+      var self = this;
+      this.parts = this.button.records.slice().sort(function (a, b) { return a.depth - b.depth; })
+        .map(function (rec) {
+          var c = new Clip(self.player, rec.id, self);
+          c.depth = rec.depth; c.m = rec.m; c.cx = rec.cx || null; c.name = "";
+          if (c.frames) c.gotoFrame(0, true);
+          return { rec: rec, clip: c };
+        });
+    }
+    if (this.field && this.field.var && this.field.text) {
+      // a field shows its initial text by setting its variable, if that is unset
+      var v = this.player.fieldVar(this);
+      if (v && v.owner.vars[v.name] === undefined) v.owner.vars[v.name] = this.field.text;
+    }
     this.player.queue.push({ clip: this, event: "load" });
   };
 
@@ -266,6 +286,7 @@ var FlashPlayer = (function () {
           if (op.m) c.m = op.m;
           if (op.cx) c.cx = op.cx;
           if (op.ratio !== undefined) c.ratio = op.ratio;
+          if (op.clipDepth) c.clipDepth = op.clipDepth;
           this.addChild(c);
           continue;
         }
@@ -566,6 +587,26 @@ var FlashPlayer = (function () {
     var gks = this.globalKeys, ci = this.ci;
     Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
     this.compiled = new Map();
+    this.images = {};
+    Object.keys(scene.bitmaps || {}).forEach(function (id) {
+      var img = new Image();
+      img.src = scene.bitmaps[id];
+      this.images[id] = img;
+    }, this);
+    this.fontFamily = {};
+    Object.keys(scene.fonts || {}).forEach(function (id) {
+      var f = scene.fonts[id], family = "swf-font-" + scene.name + "-" + id;
+      this.fontFamily[id] = (f.woff ? '"' + family + '", ' : "") + (f.name ? '"' + f.name + '", ' : "") + "sans-serif";
+      if (f.woff && window.FontFace && document.fonts) {
+        new FontFace(family, "url(data:font/woff;base64," + f.woff + ")").load()
+          .then(function (face) { document.fonts.add(face); })
+          .catch(function () { /* falls back to the font's name, then sans-serif */ });
+      }
+    }, this);
+    this.focus = null;            // input text field being typed into
+    this.hover = null;            // button under the mouse
+    this.pressed = null;          // button the mouse went down on
+    this.buttonFns = {};
     this.errors = [];             // script errors, for checking a conversion
     this.start = performance.now();
     var dpr = window.devicePixelRatio || 1;
@@ -731,7 +772,7 @@ var FlashPlayer = (function () {
     var box = null, self = this;
     (function walk(c) {
       var wm = c.worldMatrix();
-      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      var b = c.shape || c.morph || c.field ? self.scene.bounds[String(c.id)] : null;
       if (b) {
         [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
           var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
@@ -742,6 +783,9 @@ var FlashPlayer = (function () {
             box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
           }
         });
+      }
+      if (c.parts) {  // a button measures as its current state
+        c.parts.forEach(function (part) { if (part.rec.states.indexOf(c.buttonState) >= 0) walk(part.clip); });
       }
       c.list.forEach(walk);
     })(clip);
@@ -756,19 +800,75 @@ var FlashPlayer = (function () {
   };
 
   Player.prototype.drawClip = function (clip, cx) {
-    var ctx = this.ctx, self = this;
+    var ctx = this.ctx, self = this, maskUntil = 0;
     if (clip.drawing) this.drawCommands(clip.drawing, cx);
     var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
     depths.forEach(function (depth) {
-      var c = clip.list.get(depth), m = c.m;
-      if (!c.visible) return;
-      var ccx = concatCx(c.cx, cx);
-      ctx.save();
-      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      if (c.shape) self.drawShape(c.id, c.shape, ccx);
-      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
-      self.drawClip(c, ccx);
-      ctx.restore();
+      var c = clip.list.get(depth);
+      if (maskUntil && depth > maskUntil) { ctx.restore(); maskUntil = 0; }
+      if (c.clipDepth) {
+        // a mask: not drawn itself; the depths above it, up to clipDepth, show only inside it
+        if (maskUntil) ctx.restore();
+        var outline = new Path2D();
+        self.addOutline(c, ctx.getTransform().multiply(new DOMMatrix(c.m)), outline);
+        ctx.save();
+        self.applyClip(outline);
+        maskUntil = c.clipDepth;
+        return;
+      }
+      self.drawChild(c, cx);
+    });
+    if (maskUntil) ctx.restore();
+  };
+
+  // Clip to a device-space outline while keeping the current transform.
+  Player.prototype.applyClip = function (outline) {
+    var ctx = this.ctx, t = ctx.getTransform();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clip(outline);
+    ctx.setTransform(t);
+  };
+
+  Player.prototype.drawChild = function (c, cx) {
+    if (!c.visible) return;
+    var ctx = this.ctx, m = c.m, self = this;
+    var ccx = concatCx(c.cx, cx);
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (c.shape) this.drawShape(c.id, c.shape, ccx);
+    else if (c.morph) this.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+    else if (c.field) this.drawField(c, ccx);
+    else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(c.buttonState) >= 0) self.drawChild(part.clip, ccx);
+      });
+    }
+    this.drawClip(c, ccx);
+    ctx.restore();
+  };
+
+  // Everything a clip draws, as one device-space outline (for masks and buttons' hit areas).
+  Player.prototype.addOutline = function (c, matrix, out, state) {
+    var self = this;
+    if (c.shape) {
+      c.shape.forEach(function (p, i) {
+        out.addPath(self.path(c.id, i, p.d), p.m ? matrix.multiply(new DOMMatrix(p.m)) : matrix);
+      });
+    } else if (c.morph) {
+      c.morph.forEach(function (p, i) { out.addPath(new Path2D(self.morphD(c.id, i, p, c.ratio / 65535)), matrix); });
+    } else if (c.field) {
+      var b = self.scene.bounds[String(c.id)], r = new Path2D();
+      r.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      out.addPath(r, matrix);
+    } else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(state || c.buttonState) >= 0) {
+          self.addOutline(part.clip, matrix.multiply(new DOMMatrix(part.clip.m)), out);
+        }
+      });
+    }
+    c.list.forEach(function (k) {
+      if (k.visible && !k.clipDepth) self.addOutline(k, matrix.multiply(new DOMMatrix(k.m)), out);
     });
   };
 
@@ -778,17 +878,22 @@ var FlashPlayer = (function () {
 
   // A shape tween: both outlines have the same commands, so blend their numbers.
   var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.morphD = function (id, i, p, t) {
+    var k = "m" + id + ":" + i;
+    var ends = this.paths[k] || (this.paths[k] = {
+      parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+    });
+    var d = ends.parts[0];
+    for (var j = 0; j < ends.a.length; j++) {
+      var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+      d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+    }
+    return d;
+  };
+
   Player.prototype.drawMorph = function (id, morph, t, cx) {
     for (var i = 0; i < morph.length; i++) {
-      var p = morph[i], k = "m" + id + ":" + i;
-      var ends = this.paths[k] || (this.paths[k] = {
-        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
-      });
-      var d = ends.parts[0];
-      for (var j = 0; j < ends.a.length; j++) {
-        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
-        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
-      }
+      var p = morph[i], d = this.morphD(id, i, p, t);
       var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
       var mixRgb = function (v) {
         if (!v) return v;
@@ -805,7 +910,21 @@ var FlashPlayer = (function () {
 
   Player.prototype.drawPath = function (p, path, cx) {
     var ctx = this.ctx;
+    if (p.m) { ctx.save(); ctx.transform(p.m[0], p.m[1], p.m[2], p.m[3], p.m[4], p.m[5]); }
     {
+      if (p.bitmap !== undefined) {
+        var img = this.images[p.bitmap];
+        if (img && img.complete && img.naturalWidth) {
+          var pat = ctx.createPattern(img, "repeat");
+          pat.setTransform(new DOMMatrix(p.bm));
+          ctx.save();
+          ctx.globalAlpha = cx ? Math.max(0, Math.min(1, cx.mult[3] + cx.add[3] / 255)) : 1;
+          ctx.imageSmoothingEnabled = !p.pixelated;
+          ctx.fillStyle = pat;
+          ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+          ctx.restore();
+        }
+      }
       if (p.fill) {
         ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
         ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
@@ -829,6 +948,176 @@ var FlashPlayer = (function () {
         }
       }
     }
+    if (p.m) ctx.restore();
+  };
+
+  // A text field's variable: {owner clip, name}. "name", "/path:name" and "path.name" forms.
+  Player.prototype.fieldVar = function (c) {
+    var s = String(c.field.var), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+    var owner = at < 0 ? c.parent : this.resolve(c.parent, s.slice(0, at) || "/");
+    return owner ? { owner: owner, name: key(owner, at < 0 ? s : s.slice(at + 1)) } : null;
+  };
+
+  Player.prototype.drawField = function (c, cx) {
+    var f = c.field, ctx = this.ctx, b = f.bounds, value;
+    if (f.var) {
+      var v = this.fieldVar(c);
+      value = v ? v.owner.vars[v.name] : undefined;
+    } else {
+      value = c.vars[key(c, "text")];
+      if (value === undefined) value = f.text;
+    }
+    var text = value === undefined || value === null ? "" : String(value);
+    if (f.password) text = text.replace(/./g, "*");
+    var focused = this.focus === c;
+    if (f.html) text = text.replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    var w = b[2] - b[0], h = b[3] - b[1];
+    ctx.save();
+    if (f.border) {
+      ctx.fillStyle = colour("#ffffff", 1, cx); ctx.fillRect(b[0], b[1], w, h);
+      ctx.strokeStyle = colour("#000000", 1, cx); ctx.lineWidth = 1; ctx.strokeRect(b[0], b[1], w, h);
+    }
+    var clip = new Path2D(); clip.rect(b[0], b[1], w, h); ctx.clip(clip);
+    ctx.font = f.size + "px " + (this.fontFamily[f.font] || "sans-serif");
+    ctx.fillStyle = colour(f.color.slice(0, 3), f.color[3] / 255, cx);
+    ctx.textBaseline = "alphabetic";
+    var inner = w - 4 - f.margin[0] - f.margin[1], lines = [];
+    text.split(/\r\n|\r|\n/).forEach(function (para, i) {
+      if (!f.multiline && i > 0) { lines[lines.length - 1] += " " + para; return; }
+      if (!f.wrap) { lines.push(para); return; }
+      var line = "";
+      para.split(/(\s+)/).forEach(function (word) {
+        if (line && ctx.measureText(line + word).width > inner && word.trim()) { lines.push(line.replace(/\s+$/, "")); line = word.replace(/^\s+/, ""); }
+        else line += word;
+      });
+      lines.push(line);
+    });
+    var lineHeight = f.size * 1.15 + f.leading, y = b[1] + 2 + f.size * 0.9;
+    lines.forEach(function (line, i) {
+      var lw = ctx.measureText(line).width, x = b[0] + 2 + f.margin[0];
+      if (f.align === 1) x = b[2] - 2 - f.margin[1] - lw;
+      else if (f.align === 2) x = b[0] + 2 + f.margin[0] + (inner - lw) / 2;
+      ctx.fillText(line, x, y);
+      // a blinking caret after the text of a focused input field
+      if (focused && i === lines.length - 1 && Math.floor(performance.now() / 530) % 2 === 0) {
+        ctx.fillRect(x + lw + 1, y - f.size * 0.85, 1, f.size);
+      }
+      y += lineHeight;
+    });
+    ctx.restore();
+  };
+
+  /* input text fields */
+
+  Player.prototype.fieldAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var found = null, self = this;
+    (function search(clip, matrix) {
+      clip.list.forEach(function (c) {
+        if (!c.visible || c.removed || c.clipDepth) return;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.field && c.field.input) {
+          var area = new Path2D();
+          self.addOutline(c, m, area);
+          if (probe.isPointInPath(area, x, y)) found = c;
+        }
+        search(c, m);
+      });
+    })(this.root, new DOMMatrix());
+    return found;
+  };
+
+  // The variable a field shows: {owner, name}; a field with none keeps its own "text".
+  Player.prototype.fieldTarget = function (c) {
+    return c.field.var ? this.fieldVar(c) : { owner: c, name: key(c, "text") };
+  };
+
+  // Typing goes through a hidden textarea, so keyboards on phones and input methods work.
+  Player.prototype.focusField = function (c) {
+    this.focus = c || null;
+    var ta = this.textInput, self = this;
+    if (!c) { if (ta && document.activeElement === ta) ta.blur(); return; }
+    if (!ta) {
+      ta = this.textInput = document.createElement("textarea");
+      ta.setAttribute("aria-label", "Text field");
+      ta.setAttribute("autocomplete", "off");
+      ta.spellcheck = false;
+      ta.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;resize:none;";
+      document.body.appendChild(ta);
+      ta.addEventListener("input", function () {
+        var t = self.focus && self.fieldTarget(self.focus);
+        if (t) t.owner.vars[t.name] = ta.value.replace(/\r?\n/g, "\r");
+      });
+      ta.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !(self.focus && self.focus.field.multiline)) e.preventDefault();
+      });
+      ta.addEventListener("blur", function () { self.focus = null; });
+    }
+    var t = this.fieldTarget(c), v = t ? t.owner.vars[t.name] : "";
+    ta.value = v === undefined || v === null ? "" : String(v).replace(/\r/g, "\n");
+    ta.maxLength = c.field.maxLength || 524288;
+    var r = this.canvas.getBoundingClientRect();
+    ta.style.left = r.left + "px"; ta.style.top = r.top + "px";
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+
+  /* buttons */
+
+  // The topmost button whose hit area is under (x, y), in stage coordinates.
+  Player.prototype.buttonAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var self = this;
+    function search(clip, matrix) {
+      var depths = Array.from(clip.list.keys()).sort(function (a, b) { return b - a; });
+      for (var i = 0; i < depths.length; i++) {
+        var c = clip.list.get(depths[i]);
+        if (!c.visible || c.removed || c.clipDepth) continue;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.parts) {
+          var area = new Path2D();
+          self.addOutline(c, m, area, "hit");
+          if (probe.isPointInPath(area, x, y)) return c;
+        } else {
+          var found = search(c, m);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    return search(this.root, new DOMMatrix());
+  };
+
+  Player.prototype.fireButton = function (b, event) {
+    if (!event || !b.button.events[event]) return;
+    var fns = this.buttonFns[b.id] || (this.buttonFns[b.id] = this.compileEvents(b.button.events));
+    // a button's handlers run in the timeline that holds the button
+    this.run(b.parent, fns[event]);
+  };
+
+  Player.prototype.pointer = function (type) {
+    var hit = this.buttonAt(this.mouse.x, this.mouse.y), was = this.hover, pressed = this.pressed;
+    if (was && was.removed) was = this.hover = null;
+    if (pressed && pressed.removed) pressed = this.pressed = null;
+    if (hit !== was) {
+      if (was) { was.buttonState = "up"; this.fireButton(was, pressed === was ? "dragOut" : pressed ? null : "rollOut"); }
+      if (hit) {
+        hit.buttonState = pressed === hit ? "down" : pressed ? "up" : "over";
+        this.fireButton(hit, pressed === hit ? "dragOver" : pressed ? null : "rollOver");
+      }
+      this.hover = hit;
+    }
+    if (type === "down" && !hit) this.focusField(this.fieldAt(this.mouse.x, this.mouse.y));
+    var overField = !hit && this.fieldAt(this.mouse.x, this.mouse.y);
+    if (type === "down" && hit) { this.pressed = hit; hit.buttonState = "down"; this.fireButton(hit, "press"); }
+    if (type === "up" && pressed) {
+      this.pressed = null;
+      if (hit === pressed) { pressed.buttonState = "over"; this.fireButton(pressed, "release"); }
+      else { pressed.buttonState = "up"; this.fireButton(pressed, "releaseOutside"); }
+    }
+    this.canvas.style.cursor = hit ? "pointer" : overField ? "text" : "";
+    this.flush();
   };
 
   // Drawing API: strokes are drawn as they go, fills close on endFill.
@@ -915,7 +1204,12 @@ var FlashPlayer = (function () {
       mbord: function (s) { return String(s).charCodeAt(0); },
       mblength: function (s) { return String(s).length; },
       mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
-      getURL: function (url, win) { window.open(url, win || "_self"); },
+      // Links to the web open in a new tab; relative ones (files next to the old SWF) are gone.
+      getURL: function (url) {
+        var u = String(url);
+        if (/^https?:\/\//i.test(u)) window.open(u, "_blank", "noopener");
+        else console.warn("getURL(" + u + "): not available in this conversion");
+      },
       fscommand: function () {},
       play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
       gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
@@ -981,14 +1275,18 @@ var FlashPlayer = (function () {
       pos(e);
       if (player.drag) player.updateDrag();
       player.root.dispatch("mouseMove"); player.flush();
+      player.pointer("move");
     });
     canvas.addEventListener("mousedown", function (e) {
+      e.preventDefault(); // keep focus where the player puts it (a text field), and no text selection
       pos(e); player.mouse.down = true;
       player.root.dispatch("mouseDown"); player.flush();
+      player.pointer("down");
     });
     window.addEventListener("mouseup", function (e) {
       pos(e); player.mouse.down = false;
       player.root.dispatch("mouseUp"); player.flush();
+      player.pointer("up");
     });
     window.addEventListener("keydown", function (e) {
       player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
@@ -1036,7 +1334,7 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"wave4","version":5,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M10.0 0.0 L10.0 10.0 0.0 10.0 0.0 0.0 10.0 0.0","fill":"#046494","fillAlpha":0.101960786,"evenodd":true},{"d":"M10.0 0.0 L10.0 10.0 0.0 10.0 0.0 0.0 10.0 0.0 Z","stroke":"#8c0325","strokeAlpha":0.101960786,"width":1.0,"cap":"round","join":"round"}],"3":[{"d":"M168.35 -0.35 L168.5 0.0 168.35 0.35 168.0 0.5 167.65 0.35 167.5 0.0 167.65 -0.35 168.0 -0.5 168.35 -0.35 M164.5 0.0 L164.35 0.35 164.0 0.5 163.65 0.35 163.5 0.0 163.65 -0.35 164.0 -0.5 164.35 -0.35 164.5 0.0 M172.35 -0.35 L172.5 0.0 172.35 0.35 172.0 0.5 171.65 0.35 171.5 0.0 171.65 -0.35 172.0 -0.5 172.35 -0.35 M175.65 -0.35 L176.0 -0.5 176.35 -0.35 176.5 0.0 176.35 0.35 176.0 0.5 175.65 0.35 175.5 0.0 175.65 -0.35 M180.35 -0.35 L180.5 0.0 180.35 0.35 180.0 0.5 179.65 0.35 179.5 0.0 179.65 -0.35 180.0 -0.5 180.35 -0.35 M148.35 -0.35 L148.5 0.0 148.35 0.35 148.0 0.5 147.65 0.35 147.5 0.0 147.65 -0.35 148.0 -0.5 148.35 -0.35 M144.5 0.0 L144.35 0.35 144.0 0.5 143.65 0.35 143.5 0.0 143.65 -0.35 144.0 -0.5 144.35 -0.35 144.5 0.0 M152.35 -0.35 L152.5 0.0 152.35 0.35 152.0 0.5 151.65 0.35 151.5 0.0 151.65 -0.35 152.0 -0.5 152.35 -0.35 M155.65 -0.35 L156.0 -0.5 156.35 -0.35 156.5 0.0 156.35 0.35 156.0 0.5 155.65 0.35 155.5 0.0 155.65 -0.35 M159.65 -0.35 L160.0 -0.5 160.35 -0.35 160.5 0.0 160.35 0.35 160.0 0.5 159.65 0.35 159.5 0.0 159.65 -0.35 M-0.35 -116.35 L0.0 -116.5 0.35 -116.35 0.5 -116.0 0.35 -115.65 0.0 -115.5 -0.35 -115.65 -0.5 -116.0 -0.35 -116.35 M0.5 -112.0 L0.35 -111.65 0.0 -111.5 -0.35 -111.65 -0.5 -112.0 -0.35 -112.35 0.0 -112.5 0.35 -112.35 0.5 -112.0 M-0.35 -108.35 L0.0 -108.5 0.35 -108.35 0.5 -108.0 0.35 -107.65 0.0 -107.5 -0.35 -107.65 -0.5 -108.0 -0.35 -108.35 M-0.35 -104.35 L0.0 -104.5 0.35 -104.35 0.5 -104.0 0.35 -103.65 0.0 -103.5 -0.35 -103.65 -0.5 -104.0 -0.35 -104.35 M0.5 -100.0 L0.35 -99.65 0.0 -99.5 -0.35 -99.65 -0.5 -100.0 -0.35 -100.35 0.0 -100.5 0.35 -100.35 0.5 -100.0 M-0.5 -96.0 L-0.35 -96.35 0.0 -96.5 0.35 -96.35 0.5 -96.0 0.35 -95.65 0.0 -95.5 -0.35 -95.65 -0.5 -96.0 M-0.35 -92.35 L0.0 -92.5 0.35 -92.35 0.5 -92.0 0.35 -91.65 0.0 -91.5 -0.35 -91.65 -0.5 -92.0 -0.35 -92.35 M0.5 -88.0 L0.35 -87.65 0.0 -87.5 -0.35 -87.65 -0.5 -88.0 -0.35 -88.35 0.0 -88.5 0.35 -88.35 0.5 -88.0 M-0.35 -84.35 L0.0 -84.5 0.35 -84.35 0.5 -84.0 0.35 -83.65 0.0 -83.5 -0.35 -83.65 -0.5 -84.0 -0.35 -84.35 M-0.35 -80.35 L0.0 -80.5 0.35 -80.35 0.5 -80.0 0.35 -79.65 0.0 -79.5 -0.35 -79.65 -0.5 -80.0 -0.35 -80.35 M0.5 -76.0 L0.35 -75.65 0.0 -75.5 -0.35 -75.65 -0.5 -76.0 -0.35 -76.35 0.0 -76.5 0.35 -76.35 0.5 -76.0 M-0.35 -72.35 L0.0 -72.5 0.35 -72.35 0.5 -72.0 0.35 -71.65 0.0 -71.5 -0.35 -71.65 -0.5 -72.0 -0.35 -72.35 M0.35 -68.35 L0.5 -68.0 0.35 -67.65 0.0 -67.5 -0.35 -67.65 -0.5 -68.0 -0.35 -68.35 0.0 -68.5 0.35 -68.35 M0.35 -64.35 L0.5 -64.0 0.35 -63.65 0.0 -63.5 -0.35 -63.65 -0.5 -64.0 -0.35 -64.35 0.0 -64.5 0.35 -64.35 M-0.35 -60.35 L0.0 -60.5 0.35 -60.35 0.5 -60.0 0.35 -59.65 0.0 -59.5 -0.35 -59.65 -0.5 -60.0 -0.35 -60.35 M0.5 -56.0 L0.35 -55.65 0.0 -55.5 -0.35 -55.65 -0.5 -56.0 -0.35 -56.35 0.0 -56.5 0.35 -56.35 0.5 -56.0 M-0.35 -52.35 L0.0 -52.5 0.35 -52.35 0.5 -52.0 0.35 -51.65 0.0 -51.5 -0.35 -51.65 -0.5 -52.0 -0.35 -52.35 M-0.5 -48.0 L-0.35 -48.35 0.0 -48.5 0.35 -48.35 0.5 -48.0 0.35 -47.65 0.0 -47.5 -0.35 -47.65 -0.5 -48.0 M0.5 -44.0 L0.35 -43.65 0.0 -43.5 -0.35 -43.65 -0.5 -44.0 -0.35 -44.35 0.0 -44.5 0.35 -44.35 0.5 -44.0 M-0.5 -40.0 L-0.35 -40.35 0.0 -40.5 0.35 -40.35 0.5 -40.0 0.35 -39.65 0.0 -39.5 -0.35 -39.65 -0.5 -40.0 M0.35 -36.35 L0.5 -36.0 0.35 -35.65 0.0 -35.5 -0.35 -35.65 -0.5 -36.0 -0.35 -36.35 0.0 -36.5 0.35 -36.35 M0.5 -32.0 L0.35 -31.65 0.0 -31.5 -0.35 -31.65 -0.5 -32.0 -0.35 -32.35 0.0 -32.5 0.35 -32.35 0.5 -32.0 M-0.5 -28.0 L-0.35 -28.35 0.0 -28.5 0.35 -28.35 0.5 -28.0 0.35 -27.65 0.0 -27.5 -0.35 -27.65 -0.5 -28.0 M0.35 -24.35 L0.5 -24.0 0.35 -23.65 0.0 -23.5 -0.35 -23.65 -0.5 -24.0 -0.35 -24.35 0.0 -24.5 0.35 -24.35 M47.5 0.0 L47.65 -0.35 48.0 -0.5 48.35 -0.35 48.5 0.0 48.35 0.35 48.0 0.5 47.65 0.35 47.5 0.0 M43.65 -0.35 L44.0 -0.5 44.35 -0.35 44.5 0.0 44.35 0.35 44.0 0.5 43.65 0.35 43.5 0.0 43.65 -0.35 M51.65 -0.35 L52.0 -0.5 52.35 -0.35 52.5 0.0 52.35 0.35 52.0 0.5 51.65 0.35 51.5 0.0 51.65 -0.35 M55.65 -0.35 L56.0 -0.5 56.35 -0.35 56.5 0.0 56.35 0.35 56.0 0.5 55.65 0.35 55.5 0.0 55.65 -0.35 M60.35 -0.35 L60.5 0.0 60.35 0.35 60.0 0.5 59.65 0.35 59.5 0.0 59.65 -0.35 60.0 -0.5 60.35 -0.35 M23.65 -0.35 L24.0 -0.5 24.35 -0.35 24.5 0.0 24.35 0.35 24.0 0.5 23.65 0.35 23.5 0.0 23.65 -0.35 M31.65 -0.35 L32.0 -0.5 32.35 -0.35 32.5 0.0 32.35 0.35 32.0 0.5 31.65 0.35 31.5 0.0 31.65 -0.35 M28.5 0.0 L28.35 0.35 28.0 0.5 27.65 0.35 27.5 0.0 27.65 -0.35 28.0 -0.5 28.35 -0.35 28.5 0.0 M35.65 -0.35 Q35.8 -0.5 36.0 -0.5 L36.35 -0.35 36.5 0.0 36.35 0.35 36.0 0.5 Q35.8 0.5 35.65 0.35 L35.5 0.0 35.65 -0.35 M39.65 -0.35 L40.0 -0.5 40.35 -0.35 40.5 0.0 40.35 0.35 40.0 0.5 39.65 0.35 39.5 0.0 39.65 -0.35 M3.65 -0.35 L4.0 -0.5 4.35 -0.35 4.5 0.0 4.35 0.35 4.0 0.5 3.65 0.35 3.5 0.0 3.65 -0.35 M11.65 -0.35 L12.0 -0.5 12.35 -0.35 12.5 0.0 12.35 0.35 12.0 0.5 11.65 0.35 11.5 0.0 11.65 -0.35 M7.65 -0.35 L8.0 -0.5 8.35 -0.35 8.5 0.0 8.35 0.35 8.0 0.5 7.65 0.35 7.5 0.0 7.65 -0.35 M15.65 -0.35 L16.0 -0.5 16.35 -0.35 16.5 0.0 16.35 0.35 16.0 0.5 15.65 0.35 15.5 0.0 15.65 -0.35 M19.65 -0.35 L20.0 -0.5 20.35 -0.35 20.5 0.0 20.35 0.35 20.0 0.5 19.65 0.35 19.5 0.0 19.65 -0.35 M0.5 -20.0 L0.35 -19.65 0.0 -19.5 -0.35 -19.65 -0.5 -20.0 -0.35 -20.35 0.0 -20.5 0.35 -20.35 0.5 -20.0 M-0.5 -16.0 L-0.35 -16.35 0.0 -16.5 0.35 -16.35 0.5 -16.0 0.35 -15.65 0.0 -15.5 -0.35 -15.65 -0.5 -16.0 M0.35 -12.35 L0.5 -12.0 0.35 -11.65 0.0 -11.5 -0.35 -11.65 -0.5 -12.0 -0.35 -12.35 0.0 -12.5 0.35 -12.35 M-16.35 -0.35 L-16.0 -0.5 -15.65 -0.35 -15.5 0.0 -15.65 0.35 -16.0 0.5 -16.35 0.35 -16.5 0.0 -16.35 -0.35 M-8.35 -0.35 L-8.0 -0.5 -7.65 -0.35 -7.5 0.0 -7.65 0.35 -8.0 0.5 -8.35 0.35 -8.5 0.0 -8.35 -0.35 M-12.35 -0.35 L-12.0 -0.5 -11.65 -0.35 -11.5 0.0 -11.65 0.35 -12.0 0.5 -12.35 0.35 -12.5 0.0 -12.35 -0.35 M0.5 -8.0 L0.35 -7.65 0.0 -7.5 -0.35 -7.65 -0.5 -8.0 -0.35 -8.35 0.0 -8.5 0.35 -8.35 0.5 -8.0 M-0.5 -4.0 L-0.35 -4.35 0.0 -4.5 0.35 -4.35 0.5 -4.0 0.35 -3.65 0.0 -3.5 -0.35 -3.65 -0.5 -4.0 M-3.65 -0.35 L-3.5 0.0 -3.65 0.35 -4.0 0.5 -4.35 0.35 -4.5 0.0 -4.35 -0.35 -4.0 -0.5 -3.65 -0.35 M0.35 -0.35 L0.5 0.0 0.35 0.35 0.0 0.5 -0.35 0.35 -0.5 0.0 -0.35 -0.35 0.0 -0.5 0.35 -0.35 M0.35 3.65 L0.5 4.0 0.35 4.35 0.0 4.5 -0.35 4.35 -0.5 4.0 -0.35 3.65 0.0 3.5 0.35 3.65 M-0.5 8.0 L-0.35 7.65 0.0 7.5 0.35 7.65 0.5 8.0 0.35 8.35 0.0 8.5 -0.35 8.35 -0.5 8.0 M0.5 12.0 L0.35 12.35 0.0 12.5 -0.35 12.35 -0.5 12.0 -0.35 11.65 0.0 11.5 0.35 11.65 0.5 12.0 M-0.35 15.65 L0.0 15.5 0.35 15.65 0.5 16.0 0.35 16.35 0.0 16.5 -0.35 16.35 -0.5 16.0 -0.35 15.65 M-0.5 20.0 L-0.35 19.65 0.0 19.5 0.35 19.65 0.5 20.0 0.35 20.35 0.0 20.5 -0.35 20.35 -0.5 20.0 M0.5 24.0 L0.35 24.35 0.0 24.5 -0.35 24.35 -0.5 24.0 -0.35 23.65 0.0 23.5 0.35 23.65 0.5 24.0 M-0.35 27.65 L0.0 27.5 0.35 27.65 0.5 28.0 0.35 28.35 0.0 28.5 -0.35 28.35 -0.5 28.0 -0.35 27.65 M-0.35 31.65 L0.0 31.5 0.35 31.65 0.5 32.0 0.35 32.35 0.0 32.5 -0.35 32.35 -0.5 32.0 -0.35 31.65 M0.5 36.0 L0.35 36.35 0.0 36.5 -0.35 36.35 -0.5 36.0 -0.35 35.65 0.0 35.5 0.35 35.65 0.5 36.0 M-0.35 39.65 L0.0 39.5 0.35 39.65 0.5 40.0 0.35 40.35 0.0 40.5 -0.35 40.35 -0.5 40.0 -0.35 39.65 M-0.35 43.65 L0.0 43.5 0.35 43.65 0.5 44.0 0.35 44.35 0.0 44.5 -0.35 44.35 -0.5 44.0 -0.35 43.65 M0.5 48.0 L0.35 48.35 0.0 48.5 -0.35 48.35 -0.5 48.0 -0.35 47.65 0.0 47.5 0.35 47.65 0.5 48.0 M-0.5 52.0 L-0.35 51.65 0.0 51.5 0.35 51.65 0.5 52.0 0.35 52.35 0.0 52.5 -0.35 52.35 -0.5 52.0 M-0.35 55.65 L0.0 55.5 0.35 55.65 0.5 56.0 0.35 56.35 0.0 56.5 -0.35 56.35 -0.5 56.0 -0.35 55.65 M0.5 60.0 L0.35 60.35 0.0 60.5 -0.35 60.35 -0.5 60.0 -0.35 59.65 0.0 59.5 0.35 59.65 0.5 60.0 M-0.35 63.65 L0.0 63.5 0.35 63.65 0.5 64.0 0.35 64.35 0.0 64.5 -0.35 64.35 -0.5 64.0 -0.35 63.65 M0.35 67.65 L0.5 68.0 0.35 68.35 0.0 68.5 -0.35 68.35 -0.5 68.0 -0.35 67.65 0.0 67.5 0.35 67.65 M0.35 71.65 L0.5 72.0 0.35 72.35 0.0 72.5 -0.35 72.35 -0.5 72.0 -0.35 71.65 0.0 71.5 0.35 71.65 M-0.35 75.65 L0.0 75.5 0.35 75.65 0.5 76.0 0.35 76.35 0.0 76.5 -0.35 76.35 -0.5 76.0 -0.35 75.65 M128.35 -0.35 L128.5 0.0 128.35 0.35 128.0 0.5 127.65 0.35 127.5 0.0 127.65 -0.35 128.0 -0.5 128.35 -0.35 M124.5 0.0 L124.35 0.35 124.0 0.5 123.65 0.35 123.5 0.0 123.65 -0.35 124.0 -0.5 124.35 -0.35 124.5 0.0 M132.35 -0.35 L132.5 0.0 132.35 0.35 132.0 0.5 131.65 0.35 131.5 0.0 131.65 -0.35 132.0 -0.5 132.35 -0.35 M135.65 -0.35 L136.0 -0.5 136.35 -0.35 136.5 0.0 136.35 0.35 136.0 0.5 135.65 0.35 135.5 0.0 135.65 -0.35 M139.65 -0.35 L140.0 -0.5 140.35 -0.35 140.5 0.0 140.35 0.35 140.0 0.5 139.65 0.35 139.5 0.0 139.65 -0.35 M108.35 -0.35 L108.5 0.0 108.35 0.35 108.0 0.5 107.65 0.35 107.5 0.0 107.65 -0.35 108.0 -0.5 108.35 -0.35 M103.65 -0.35 L104.0 -0.5 104.35 -0.35 104.5 0.0 104.35 0.35 104.0 0.5 103.65 0.35 103.5 0.0 103.65 -0.35 M112.35 -0.35 L112.5 0.0 112.35 0.35 112.0 0.5 111.65 0.35 111.5 0.0 111.65 -0.35 112.0 -0.5 112.35 -0.35 M115.65 -0.35 L116.0 -0.5 116.35 -0.35 116.5 0.0 116.35 0.35 116.0 0.5 115.65 0.35 115.5 0.0 115.65 -0.35 M119.65 -0.35 Q119.8 -0.5 120.0 -0.5 L120.35 -0.35 120.5 0.0 120.35 0.35 120.0 0.5 Q119.8 0.5 119.65 0.35 L119.5 0.0 119.65 -0.35 M88.0 -0.5 L88.35 -0.35 88.5 0.0 88.35 0.35 88.0 0.5 87.65 0.35 87.5 0.0 87.65 -0.35 88.0 -0.5 M83.65 -0.35 L84.0 -0.5 84.35 -0.35 84.5 0.0 84.35 0.35 84.0 0.5 83.65 0.35 83.5 0.0 83.65 -0.35 M91.65 -0.35 L92.0 -0.5 92.35 -0.35 92.5 0.0 92.35 0.35 92.0 0.5 91.65 0.35 91.5 0.0 91.65 -0.35 M95.65 -0.35 L96.0 -0.5 96.35 -0.35 96.5 0.0 96.35 0.35 96.0 0.5 95.65 0.35 95.5 0.0 95.65 -0.35 M100.35 -0.35 L100.5 0.0 100.35 0.35 100.0 0.5 99.65 0.35 99.5 0.0 99.65 -0.35 100.0 -0.5 100.35 -0.35 M68.0 -0.5 L68.35 -0.35 68.5 0.0 68.35 0.35 68.0 0.5 67.65 0.35 67.5 0.0 67.65 -0.35 68.0 -0.5 M63.65 -0.35 L64.0 -0.5 64.35 -0.35 64.5 0.0 64.35 0.35 64.0 0.5 63.65 0.35 63.5 0.0 63.65 -0.35 M71.65 -0.35 L72.0 -0.5 72.35 -0.35 72.5 0.0 72.35 0.35 72.0 0.5 71.65 0.35 71.5 0.0 71.65 -0.35 M75.65 -0.35 L76.0 -0.5 76.35 -0.35 76.5 0.0 76.35 0.35 76.0 0.5 75.65 0.35 75.5 0.0 75.65 -0.35 M79.65 -0.35 L80.0 -0.5 80.35 -0.35 80.5 0.0 80.35 0.35 80.0 0.5 79.65 0.35 79.5 0.0 79.65 -0.35 M-116.35 -0.35 L-116.0 -0.5 -115.65 -0.35 -115.5 0.0 -115.65 0.35 -116.0 0.5 -116.35 0.35 -116.5 0.0 -116.35 -0.35 M-111.65 -0.35 L-111.5 0.0 -111.65 0.35 -112.0 0.5 -112.35 0.35 -112.5 0.0 -112.35 -0.35 -112.0 -0.5 -111.65 -0.35 M-104.5 0.0 L-104.35 -0.35 -104.0 -0.5 -103.65 -0.35 -103.5 0.0 -103.65 0.35 -104.0 0.5 -104.35 0.35 -104.5 0.0 M-108.35 -0.35 L-108.0 -0.5 -107.65 -0.35 -107.5 0.0 -107.65 0.35 -108.0 0.5 -108.35 0.35 -108.5 0.0 -108.35 -0.35 M-100.35 -0.35 L-100.0 -0.5 -99.65 -0.35 -99.5 0.0 -99.65 0.35 -100.0 0.5 -100.35 0.35 -100.5 0.0 -100.35 -0.35 M-136.35 -0.35 L-136.0 -0.5 -135.65 -0.35 -135.5 0.0 -135.65 0.35 -136.0 0.5 -136.35 0.35 -136.5 0.0 -136.35 -0.35 M-131.65 -0.35 L-131.5 0.0 -131.65 0.35 -132.0 0.5 -132.35 0.35 -132.5 0.0 -132.35 -0.35 -132.0 -0.5 -131.65 -0.35 M-124.5 0.0 L-124.35 -0.35 -124.0 -0.5 -123.65 -0.35 -123.5 0.0 -123.65 0.35 -124.0 0.5 -124.35 0.35 -124.5 0.0 M-128.35 -0.35 L-128.0 -0.5 -127.65 -0.35 -127.5 0.0 -127.65 0.35 -128.0 0.5 -128.35 0.35 -128.5 0.0 -128.35 -0.35 M-119.65 -0.35 L-119.5 0.0 -119.65 0.35 Q-119.8 0.5 -120.0 0.5 L-120.35 0.35 -120.5 0.0 -120.35 -0.35 -120.0 -0.5 Q-119.8 -0.5 -119.65 -0.35 M-155.65 -0.35 L-155.5 0.0 -155.65 0.35 -156.0 0.5 -156.35 0.35 -156.5 0.0 -156.35 -0.35 -156.0 -0.5 -155.65 -0.35 M-159.5 0.0 L-159.65 0.35 -160.0 0.5 -160.35 0.35 -160.5 0.0 -160.35 -0.35 -160.0 -0.5 -159.65 -0.35 -159.5 0.0 M-151.65 -0.35 L-151.5 0.0 -151.65 0.35 -152.0 0.5 -152.35 0.35 -152.5 0.0 -152.35 -0.35 -152.0 -0.5 -151.65 -0.35 M-148.35 -0.35 L-148.0 -0.5 -147.65 -0.35 -147.5 0.0 -147.65 0.35 -148.0 0.5 -148.35 0.35 -148.5 0.0 -148.35 -0.35 M-140.35 -0.35 L-140.0 -0.5 -139.65 -0.35 -139.5 0.0 -139.65 0.35 -140.0 0.5 -140.35 0.35 -140.5 0.0 -140.35 -0.35 M-144.35 -0.35 L-144.0 -0.5 -143.65 -0.35 -143.5 0.0 -143.65 0.35 -144.0 0.5 -144.35 0.35 -144.5 0.0 -144.35 -0.35 M-176.35 -0.35 L-176.0 -0.5 -175.65 -0.35 -175.5 0.0 -175.65 0.35 -176.0 0.5 -176.35 0.35 -176.5 0.0 -176.35 -0.35 M-171.65 -0.35 L-171.5 0.0 -171.65 0.35 -172.0 0.5 -172.35 0.35 -172.5 0.0 -172.35 -0.35 -172.0 -0.5 -171.65 -0.35 M-168.35 -0.35 L-168.0 -0.5 -167.65 -0.35 -167.5 0.0 -167.65 0.35 -168.0 0.5 -168.35 0.35 -168.5 0.0 -168.35 -0.35 M-164.35 -0.35 L-164.0 -0.5 -163.65 -0.35 -163.5 0.0 -163.65 0.35 -164.0 0.5 -164.35 0.35 -164.5 0.0 -164.35 -0.35 M-36.35 -0.35 L-36.0 -0.5 Q-35.8 -0.5 -35.65 -0.35 L-35.5 0.0 -35.65 0.35 Q-35.8 0.5 -36.0 0.5 L-36.35 0.35 -36.5 0.0 -36.35 -0.35 M-28.35 -0.35 L-28.0 -0.5 -27.65 -0.35 -27.5 0.0 -27.65 0.35 -28.0 0.5 -28.35 0.35 -28.5 0.0 -28.35 -0.35 M-32.35 -0.35 L-32.0 -0.5 -31.65 -0.35 -31.5 0.0 -31.65 0.35 -32.0 0.5 -32.35 0.35 -32.5 0.0 -32.35 -0.35 M-23.65 -0.35 L-23.5 0.0 -23.65 0.35 -24.0 0.5 -24.35 0.35 -24.5 0.0 -24.35 -0.35 -24.0 -0.5 -23.65 -0.35 M-19.65 -0.35 L-19.5 0.0 -19.65 0.35 -20.0 0.5 -20.35 0.35 -20.5 0.0 -20.35 -0.35 -20.0 -0.5 -19.65 -0.35 M-56.35 -0.35 L-56.0 -0.5 -55.65 -0.35 -55.5 0.0 -55.65 0.35 -56.0 0.5 -56.35 0.35 -56.5 0.0 -56.35 -0.35 M-51.65 -0.35 L-51.5 0.0 -51.65 0.35 -52.0 0.5 -52.35 0.35 -52.5 0.0 -52.35 -0.35 -52.0 -0.5 -51.65 -0.35 M-43.65 -0.35 L-43.5 0.0 -43.65 0.35 -44.0 0.5 -44.35 0.35 -44.5 0.0 -44.35 -0.35 -44.0 -0.5 -43.65 -0.35 M-47.5 0.0 L-47.65 0.35 -48.0 0.5 -48.35 0.35 -48.5 0.0 -48.35 -0.35 -48.0 -0.5 -47.65 -0.35 -47.5 0.0 M-40.35 -0.35 L-40.0 -0.5 -39.65 -0.35 -39.5 0.0 -39.65 0.35 -40.0 0.5 -40.35 0.35 -40.5 0.0 -40.35 -0.35 M-76.35 -0.35 L-76.0 -0.5 -75.65 -0.35 -75.5 0.0 -75.65 0.35 -76.0 0.5 -76.35 0.35 -76.5 0.0 -76.35 -0.35 M-71.65 -0.35 L-71.5 0.0 -71.65 0.35 -72.0 0.5 -72.35 0.35 -72.5 0.0 -72.35 -0.35 -72.0 -0.5 -71.65 -0.35 M-63.65 -0.35 L-63.5 0.0 -63.65 0.35 -64.0 0.5 -64.35 0.35 -64.5 0.0 -64.35 -0.35 -64.0 -0.5 -63.65 -0.35 M-68.35 -0.35 L-68.0 -0.5 -67.65 -0.35 -67.5 0.0 -67.65 0.35 -68.0 0.5 -68.35 0.35 -68.5 0.0 -68.35 -0.35 M-59.65 -0.35 L-59.5 0.0 -59.65 0.35 -60.0 0.5 -60.35 0.35 -60.5 0.0 -60.35 -0.35 -60.0 -0.5 -59.65 -0.35 M-96.35 -0.35 L-96.0 -0.5 -95.65 -0.35 -95.5 0.0 -95.65 0.35 -96.0 0.5 -96.35 0.35 -96.5 0.0 -96.35 -0.35 M-91.65 -0.35 L-91.5 0.0 -91.65 0.35 -92.0 0.5 -92.35 0.35 -92.5 0.0 -92.35 -0.35 -92.0 -0.5 -91.65 -0.35 M-84.0 -0.5 L-83.65 -0.35 -83.5 0.0 -83.65 0.35 -84.0 0.5 -84.35 0.35 -84.5 0.0 -84.35 -0.35 -84.0 -0.5 M-88.35 -0.35 L-88.0 -0.5 -87.65 -0.35 -87.5 0.0 -87.65 0.35 -88.0 0.5 -88.35 0.35 -88.5 0.0 -88.35 -0.35 M-79.65 -0.35 L-79.5 0.0 -79.65 0.35 -80.0 0.5 -80.35 0.35 -80.5 0.0 -80.35 -0.35 -80.0 -0.5 -79.65 -0.35 M0.5 80.0 L0.35 80.35 0.0 80.5 -0.35 80.35 -0.5 80.0 -0.35 79.65 0.0 79.5 0.35 79.65 0.5 80.0 M-0.35 83.65 L0.0 83.5 0.35 83.65 0.5 84.0 0.35 84.35 0.0 84.5 -0.35 84.35 -0.5 84.0 -0.35 83.65 M-0.35 87.65 L0.0 87.5 0.35 87.65 0.5 88.0 0.35 88.35 0.0 88.5 -0.35 88.35 -0.5 88.0 -0.35 87.65 M0.5 92.0 L0.35 92.35 0.0 92.5 -0.35 92.35 -0.5 92.0 -0.35 91.65 0.0 91.5 0.35 91.65 0.5 92.0 M-0.5 96.0 L-0.35 95.65 0.0 95.5 0.35 95.65 0.5 96.0 0.35 96.35 0.0 96.5 -0.35 96.35 -0.5 96.0 M-0.35 99.65 L0.0 99.5 0.35 99.65 0.5 100.0 0.35 100.35 0.0 100.5 -0.35 100.35 -0.5 100.0 -0.35 99.65 M0.5 104.0 L0.35 104.35 0.0 104.5 -0.35 104.35 -0.5 104.0 -0.35 103.65 0.0 103.5 0.35 103.65 0.5 104.0 M-0.5 108.0 L-0.35 107.65 0.0 107.5 0.35 107.65 0.5 108.0 0.35 108.35 0.0 108.5 -0.35 108.35 -0.5 108.0 M0.35 111.65 L0.5 112.0 0.35 112.35 0.0 112.5 -0.35 112.35 -0.5 112.0 -0.35 111.65 0.0 111.5 0.35 111.65 M0.5 116.0 L0.35 116.35 0.0 116.5 -0.35 116.35 -0.5 116.0 -0.35 115.65 0.0 115.5 0.35 115.65 0.5 116.0 M-0.35 119.65 L0.0 119.5 0.35 119.65 0.5 120.0 0.35 120.35 0.0 120.5 -0.35 120.35 -0.5 120.0 -0.35 119.65","fill":"#666666","fillAlpha":1.0,"evenodd":true}]},"morphs":{},"bounds":{"1":[0.0,0.0,10.0,10.0],"3":[-176.5,-116.5,180.5,120.5]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"4":[[{"op":"script","src":"pixel._visible = 0;"},{"op":"place","depth":2,"id":2,"m":[1,0,0,1,0.0,0.0],"name":"pixel"},{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0]}]]},"labels":{},"root":[[{"op":"place","depth":1,"id":4,"m":[1,0,0,1,180.0,120.0],"events":{"enterFrame":"newX = Math.sin(a / 180 * 3.141592653589793) * h;\n   newY = Math.cos(a / 180 * 3.141592653589793) * h;\n   duplicateMovieClip(pixel,\"pixel\" + count,16384 + count);\n   this[\"pixel\" + count]._x = lateralCount;\n   this[\"pixel\" + count]._y = newY;\n   this[\"pixel\" + count]._rotation = a;\n   this[\"pixel\" + count]._xscale = lateralCount * 3.141592653589793;\n   this[\"pixel\" + count]._yscale = newY * 3.141592653589793;\n   if(a == 360)\n   {\n      a = 1;\n   }\n   else\n   {\n      a -= increment;\n      h = Number(h) + 0.05;\n   }\n   count = Number(count) + 1;\n   if(239 < lateralCount)\n   {\n      lateralCount = -240;\n   }\n   else\n   {\n      lateralCount = Number(lateralCount) + 1;\n   }","load":"h = 0;\n   a = 180;\n   circum = 3.141592653589793 * (h * h);\n   increment = 5;\n   count = 1;\n   lateralCount = -240;"}}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[{"op":"script","src":"stop();"}],[{"op":"script","src":"prevFrame();"}]],"warnings":[]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"wave4","version":5,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M10.0 0.0 L10.0 10.0 0.0 10.0 0.0 0.0 10.0 0.0","fill":"#046494","fillAlpha":0.101960786,"evenodd":true},{"d":"M10.0 0.0 L10.0 10.0 0.0 10.0 0.0 0.0 10.0 0.0 Z","stroke":"#8c0325","strokeAlpha":0.101960786,"width":1.0,"cap":"round","join":"round","hairline":true}],"3":[{"d":"M168.35 -0.35 L168.5 0.0 168.35 0.35 168.0 0.5 167.65 0.35 167.5 0.0 167.65 -0.35 168.0 -0.5 168.35 -0.35 M164.5 0.0 L164.35 0.35 164.0 0.5 163.65 0.35 163.5 0.0 163.65 -0.35 164.0 -0.5 164.35 -0.35 164.5 0.0 M172.35 -0.35 L172.5 0.0 172.35 0.35 172.0 0.5 171.65 0.35 171.5 0.0 171.65 -0.35 172.0 -0.5 172.35 -0.35 M175.65 -0.35 L176.0 -0.5 176.35 -0.35 176.5 0.0 176.35 0.35 176.0 0.5 175.65 0.35 175.5 0.0 175.65 -0.35 M180.35 -0.35 L180.5 0.0 180.35 0.35 180.0 0.5 179.65 0.35 179.5 0.0 179.65 -0.35 180.0 -0.5 180.35 -0.35 M148.35 -0.35 L148.5 0.0 148.35 0.35 148.0 0.5 147.65 0.35 147.5 0.0 147.65 -0.35 148.0 -0.5 148.35 -0.35 M144.5 0.0 L144.35 0.35 144.0 0.5 143.65 0.35 143.5 0.0 143.65 -0.35 144.0 -0.5 144.35 -0.35 144.5 0.0 M152.35 -0.35 L152.5 0.0 152.35 0.35 152.0 0.5 151.65 0.35 151.5 0.0 151.65 -0.35 152.0 -0.5 152.35 -0.35 M155.65 -0.35 L156.0 -0.5 156.35 -0.35 156.5 0.0 156.35 0.35 156.0 0.5 155.65 0.35 155.5 0.0 155.65 -0.35 M159.65 -0.35 L160.0 -0.5 160.35 -0.35 160.5 0.0 160.35 0.35 160.0 0.5 159.65 0.35 159.5 0.0 159.65 -0.35 M-0.35 -116.35 L0.0 -116.5 0.35 -116.35 0.5 -116.0 0.35 -115.65 0.0 -115.5 -0.35 -115.65 -0.5 -116.0 -0.35 -116.35 M0.5 -112.0 L0.35 -111.65 0.0 -111.5 -0.35 -111.65 -0.5 -112.0 -0.35 -112.35 0.0 -112.5 0.35 -112.35 0.5 -112.0 M-0.35 -108.35 L0.0 -108.5 0.35 -108.35 0.5 -108.0 0.35 -107.65 0.0 -107.5 -0.35 -107.65 -0.5 -108.0 -0.35 -108.35 M-0.35 -104.35 L0.0 -104.5 0.35 -104.35 0.5 -104.0 0.35 -103.65 0.0 -103.5 -0.35 -103.65 -0.5 -104.0 -0.35 -104.35 M0.5 -100.0 L0.35 -99.65 0.0 -99.5 -0.35 -99.65 -0.5 -100.0 -0.35 -100.35 0.0 -100.5 0.35 -100.35 0.5 -100.0 M-0.5 -96.0 L-0.35 -96.35 0.0 -96.5 0.35 -96.35 0.5 -96.0 0.35 -95.65 0.0 -95.5 -0.35 -95.65 -0.5 -96.0 M-0.35 -92.35 L0.0 -92.5 0.35 -92.35 0.5 -92.0 0.35 -91.65 0.0 -91.5 -0.35 -91.65 -0.5 -92.0 -0.35 -92.35 M0.5 -88.0 L0.35 -87.65 0.0 -87.5 -0.35 -87.65 -0.5 -88.0 -0.35 -88.35 0.0 -88.5 0.35 -88.35 0.5 -88.0 M-0.35 -84.35 L0.0 -84.5 0.35 -84.35 0.5 -84.0 0.35 -83.65 0.0 -83.5 -0.35 -83.65 -0.5 -84.0 -0.35 -84.35 M-0.35 -80.35 L0.0 -80.5 0.35 -80.35 0.5 -80.0 0.35 -79.65 0.0 -79.5 -0.35 -79.65 -0.5 -80.0 -0.35 -80.35 M0.5 -76.0 L0.35 -75.65 0.0 -75.5 -0.35 -75.65 -0.5 -76.0 -0.35 -76.35 0.0 -76.5 0.35 -76.35 0.5 -76.0 M-0.35 -72.35 L0.0 -72.5 0.35 -72.35 0.5 -72.0 0.35 -71.65 0.0 -71.5 -0.35 -71.65 -0.5 -72.0 -0.35 -72.35 M0.35 -68.35 L0.5 -68.0 0.35 -67.65 0.0 -67.5 -0.35 -67.65 -0.5 -68.0 -0.35 -68.35 0.0 -68.5 0.35 -68.35 M0.35 -64.35 L0.5 -64.0 0.35 -63.65 0.0 -63.5 -0.35 -63.65 -0.5 -64.0 -0.35 -64.35 0.0 -64.5 0.35 -64.35 M-0.35 -60.35 L0.0 -60.5 0.35 -60.35 0.5 -60.0 0.35 -59.65 0.0 -59.5 -0.35 -59.65 -0.5 -60.0 -0.35 -60.35 M0.5 -56.0 L0.35 -55.65 0.0 -55.5 -0.35 -55.65 -0.5 -56.0 -0.35 -56.35 0.0 -56.5 0.35 -56.35 0.5 -56.0 M-0.35 -52.35 L0.0 -52.5 0.35 -52.35 0.5 -52.0 0.35 -51.65 0.0 -51.5 -0.35 -51.65 -0.5 -52.0 -0.35 -52.35 M-0.5 -48.0 L-0.35 -48.35 0.0 -48.5 0.35 -48.35 0.5 -48.0 0.35 -47.65 0.0 -47.5 -0.35 -47.65 -0.5 -48.0 M0.5 -44.0 L0.35 -43.65 0.0 -43.5 -0.35 -43.65 -0.5 -44.0 -0.35 -44.35 0.0 -44.5 0.35 -44.35 0.5 -44.0 M-0.5 -40.0 L-0.35 -40.35 0.0 -40.5 0.35 -40.35 0.5 -40.0 0.35 -39.65 0.0 -39.5 -0.35 -39.65 -0.5 -40.0 M0.35 -36.35 L0.5 -36.0 0.35 -35.65 0.0 -35.5 -0.35 -35.65 -0.5 -36.0 -0.35 -36.35 0.0 -36.5 0.35 -36.35 M0.5 -32.0 L0.35 -31.65 0.0 -31.5 -0.35 -31.65 -0.5 -32.0 -0.35 -32.35 0.0 -32.5 0.35 -32.35 0.5 -32.0 M-0.5 -28.0 L-0.35 -28.35 0.0 -28.5 0.35 -28.35 0.5 -28.0 0.35 -27.65 0.0 -27.5 -0.35 -27.65 -0.5 -28.0 M0.35 -24.35 L0.5 -24.0 0.35 -23.65 0.0 -23.5 -0.35 -23.65 -0.5 -24.0 -0.35 -24.35 0.0 -24.5 0.35 -24.35 M47.5 0.0 L47.65 -0.35 48.0 -0.5 48.35 -0.35 48.5 0.0 48.35 0.35 48.0 0.5 47.65 0.35 47.5 0.0 M43.65 -0.35 L44.0 -0.5 44.35 -0.35 44.5 0.0 44.35 0.35 44.0 0.5 43.65 0.35 43.5 0.0 43.65 -0.35 M51.65 -0.35 L52.0 -0.5 52.35 -0.35 52.5 0.0 52.35 0.35 52.0 0.5 51.65 0.35 51.5 0.0 51.65 -0.35 M55.65 -0.35 L56.0 -0.5 56.35 -0.35 56.5 0.0 56.35 0.35 56.0 0.5 55.65 0.35 55.5 0.0 55.65 -0.35 M60.35 -0.35 L60.5 0.0 60.35 0.35 60.0 0.5 59.65 0.35 59.5 0.0 59.65 -0.35 60.0 -0.5 60.35 -0.35 M23.65 -0.35 L24.0 -0.5 24.35 -0.35 24.5 0.0 24.35 0.35 24.0 0.5 23.65 0.35 23.5 0.0 23.65 -0.35 M31.65 -0.35 L32.0 -0.5 32.35 -0.35 32.5 0.0 32.35 0.35 32.0 0.5 31.65 0.35 31.5 0.0 31.65 -0.35 M28.5 0.0 L28.35 0.35 28.0 0.5 27.65 0.35 27.5 0.0 27.65 -0.35 28.0 -0.5 28.35 -0.35 28.5 0.0 M35.65 -0.35 Q35.8 -0.5 36.0 -0.5 L36.35 -0.35 36.5 0.0 36.35 0.35 36.0 0.5 Q35.8 0.5 35.65 0.35 L35.5 0.0 35.65 -0.35 M39.65 -0.35 L40.0 -0.5 40.35 -0.35 40.5 0.0 40.35 0.35 40.0 0.5 39.65 0.35 39.5 0.0 39.65 -0.35 M3.65 -0.35 L4.0 -0.5 4.35 -0.35 4.5 0.0 4.35 0.35 4.0 0.5 3.65 0.35 3.5 0.0 3.65 -0.35 M11.65 -0.35 L12.0 -0.5 12.35 -0.35 12.5 0.0 12.35 0.35 12.0 0.5 11.65 0.35 11.5 0.0 11.65 -0.35 M7.65 -0.35 L8.0 -0.5 8.35 -0.35 8.5 0.0 8.35 0.35 8.0 0.5 7.65 0.35 7.5 0.0 7.65 -0.35 M15.65 -0.35 L16.0 -0.5 16.35 -0.35 16.5 0.0 16.35 0.35 16.0 0.5 15.65 0.35 15.5 0.0 15.65 -0.35 M19.65 -0.35 L20.0 -0.5 20.35 -0.35 20.5 0.0 20.35 0.35 20.0 0.5 19.65 0.35 19.5 0.0 19.65 -0.35 M0.5 -20.0 L0.35 -19.65 0.0 -19.5 -0.35 -19.65 -0.5 -20.0 -0.35 -20.35 0.0 -20.5 0.35 -20.35 0.5 -20.0 M-0.5 -16.0 L-0.35 -16.35 0.0 -16.5 0.35 -16.35 0.5 -16.0 0.35 -15.65 0.0 -15.5 -0.35 -15.65 -0.5 -16.0 M0.35 -12.35 L0.5 -12.0 0.35 -11.65 0.0 -11.5 -0.35 -11.65 -0.5 -12.0 -0.35 -12.35 0.0 -12.5 0.35 -12.35 M-16.35 -0.35 L-16.0 -0.5 -15.65 -0.35 -15.5 0.0 -15.65 0.35 -16.0 0.5 -16.35 0.35 -16.5 0.0 -16.35 -0.35 M-8.35 -0.35 L-8.0 -0.5 -7.65 -0.35 -7.5 0.0 -7.65 0.35 -8.0 0.5 -8.35 0.35 -8.5 0.0 -8.35 -0.35 M-12.35 -0.35 L-12.0 -0.5 -11.65 -0.35 -11.5 0.0 -11.65 0.35 -12.0 0.5 -12.35 0.35 -12.5 0.0 -12.35 -0.35 M0.5 -8.0 L0.35 -7.65 0.0 -7.5 -0.35 -7.65 -0.5 -8.0 -0.35 -8.35 0.0 -8.5 0.35 -8.35 0.5 -8.0 M-0.5 -4.0 L-0.35 -4.35 0.0 -4.5 0.35 -4.35 0.5 -4.0 0.35 -3.65 0.0 -3.5 -0.35 -3.65 -0.5 -4.0 M-3.65 -0.35 L-3.5 0.0 -3.65 0.35 -4.0 0.5 -4.35 0.35 -4.5 0.0 -4.35 -0.35 -4.0 -0.5 -3.65 -0.35 M0.35 -0.35 L0.5 0.0 0.35 0.35 0.0 0.5 -0.35 0.35 -0.5 0.0 -0.35 -0.35 0.0 -0.5 0.35 -0.35 M0.35 3.65 L0.5 4.0 0.35 4.35 0.0 4.5 -0.35 4.35 -0.5 4.0 -0.35 3.65 0.0 3.5 0.35 3.65 M-0.5 8.0 L-0.35 7.65 0.0 7.5 0.35 7.65 0.5 8.0 0.35 8.35 0.0 8.5 -0.35 8.35 -0.5 8.0 M0.5 12.0 L0.35 12.35 0.0 12.5 -0.35 12.35 -0.5 12.0 -0.35 11.65 0.0 11.5 0.35 11.65 0.5 12.0 M-0.35 15.65 L0.0 15.5 0.35 15.65 0.5 16.0 0.35 16.35 0.0 16.5 -0.35 16.35 -0.5 16.0 -0.35 15.65 M-0.5 20.0 L-0.35 19.65 0.0 19.5 0.35 19.65 0.5 20.0 0.35 20.35 0.0 20.5 -0.35 20.35 -0.5 20.0 M0.5 24.0 L0.35 24.35 0.0 24.5 -0.35 24.35 -0.5 24.0 -0.35 23.65 0.0 23.5 0.35 23.65 0.5 24.0 M-0.35 27.65 L0.0 27.5 0.35 27.65 0.5 28.0 0.35 28.35 0.0 28.5 -0.35 28.35 -0.5 28.0 -0.35 27.65 M-0.35 31.65 L0.0 31.5 0.35 31.65 0.5 32.0 0.35 32.35 0.0 32.5 -0.35 32.35 -0.5 32.0 -0.35 31.65 M0.5 36.0 L0.35 36.35 0.0 36.5 -0.35 36.35 -0.5 36.0 -0.35 35.65 0.0 35.5 0.35 35.65 0.5 36.0 M-0.35 39.65 L0.0 39.5 0.35 39.65 0.5 40.0 0.35 40.35 0.0 40.5 -0.35 40.35 -0.5 40.0 -0.35 39.65 M-0.35 43.65 L0.0 43.5 0.35 43.65 0.5 44.0 0.35 44.35 0.0 44.5 -0.35 44.35 -0.5 44.0 -0.35 43.65 M0.5 48.0 L0.35 48.35 0.0 48.5 -0.35 48.35 -0.5 48.0 -0.35 47.65 0.0 47.5 0.35 47.65 0.5 48.0 M-0.5 52.0 L-0.35 51.65 0.0 51.5 0.35 51.65 0.5 52.0 0.35 52.35 0.0 52.5 -0.35 52.35 -0.5 52.0 M-0.35 55.65 L0.0 55.5 0.35 55.65 0.5 56.0 0.35 56.35 0.0 56.5 -0.35 56.35 -0.5 56.0 -0.35 55.65 M0.5 60.0 L0.35 60.35 0.0 60.5 -0.35 60.35 -0.5 60.0 -0.35 59.65 0.0 59.5 0.35 59.65 0.5 60.0 M-0.35 63.65 L0.0 63.5 0.35 63.65 0.5 64.0 0.35 64.35 0.0 64.5 -0.35 64.35 -0.5 64.0 -0.35 63.65 M0.35 67.65 L0.5 68.0 0.35 68.35 0.0 68.5 -0.35 68.35 -0.5 68.0 -0.35 67.65 0.0 67.5 0.35 67.65 M0.35 71.65 L0.5 72.0 0.35 72.35 0.0 72.5 -0.35 72.35 -0.5 72.0 -0.35 71.65 0.0 71.5 0.35 71.65 M-0.35 75.65 L0.0 75.5 0.35 75.65 0.5 76.0 0.35 76.35 0.0 76.5 -0.35 76.35 -0.5 76.0 -0.35 75.65 M128.35 -0.35 L128.5 0.0 128.35 0.35 128.0 0.5 127.65 0.35 127.5 0.0 127.65 -0.35 128.0 -0.5 128.35 -0.35 M124.5 0.0 L124.35 0.35 124.0 0.5 123.65 0.35 123.5 0.0 123.65 -0.35 124.0 -0.5 124.35 -0.35 124.5 0.0 M132.35 -0.35 L132.5 0.0 132.35 0.35 132.0 0.5 131.65 0.35 131.5 0.0 131.65 -0.35 132.0 -0.5 132.35 -0.35 M135.65 -0.35 L136.0 -0.5 136.35 -0.35 136.5 0.0 136.35 0.35 136.0 0.5 135.65 0.35 135.5 0.0 135.65 -0.35 M139.65 -0.35 L140.0 -0.5 140.35 -0.35 140.5 0.0 140.35 0.35 140.0 0.5 139.65 0.35 139.5 0.0 139.65 -0.35 M108.35 -0.35 L108.5 0.0 108.35 0.35 108.0 0.5 107.65 0.35 107.5 0.0 107.65 -0.35 108.0 -0.5 108.35 -0.35 M103.65 -0.35 L104.0 -0.5 104.35 -0.35 104.5 0.0 104.35 0.35 104.0 0.5 103.65 0.35 103.5 0.0 103.65 -0.35 M112.35 -0.35 L112.5 0.0 112.35 0.35 112.0 0.5 111.65 0.35 111.5 0.0 111.65 -0.35 112.0 -0.5 112.35 -0.35 M115.65 -0.35 L116.0 -0.5 116.35 -0.35 116.5 0.0 116.35 0.35 116.0 0.5 115.65 0.35 115.5 0.0 115.65 -0.35 M119.65 -0.35 Q119.8 -0.5 120.0 -0.5 L120.35 -0.35 120.5 0.0 120.35 0.35 120.0 0.5 Q119.8 0.5 119.65 0.35 L119.5 0.0 119.65 -0.35 M88.0 -0.5 L88.35 -0.35 88.5 0.0 88.35 0.35 88.0 0.5 87.65 0.35 87.5 0.0 87.65 -0.35 88.0 -0.5 M83.65 -0.35 L84.0 -0.5 84.35 -0.35 84.5 0.0 84.35 0.35 84.0 0.5 83.65 0.35 83.5 0.0 83.65 -0.35 M91.65 -0.35 L92.0 -0.5 92.35 -0.35 92.5 0.0 92.35 0.35 92.0 0.5 91.65 0.35 91.5 0.0 91.65 -0.35 M95.65 -0.35 L96.0 -0.5 96.35 -0.35 96.5 0.0 96.35 0.35 96.0 0.5 95.65 0.35 95.5 0.0 95.65 -0.35 M100.35 -0.35 L100.5 0.0 100.35 0.35 100.0 0.5 99.65 0.35 99.5 0.0 99.65 -0.35 100.0 -0.5 100.35 -0.35 M68.0 -0.5 L68.35 -0.35 68.5 0.0 68.35 0.35 68.0 0.5 67.65 0.35 67.5 0.0 67.65 -0.35 68.0 -0.5 M63.65 -0.35 L64.0 -0.5 64.35 -0.35 64.5 0.0 64.35 0.35 64.0 0.5 63.65 0.35 63.5 0.0 63.65 -0.35 M71.65 -0.35 L72.0 -0.5 72.35 -0.35 72.5 0.0 72.35 0.35 72.0 0.5 71.65 0.35 71.5 0.0 71.65 -0.35 M75.65 -0.35 L76.0 -0.5 76.35 -0.35 76.5 0.0 76.35 0.35 76.0 0.5 75.65 0.35 75.5 0.0 75.65 -0.35 M79.65 -0.35 L80.0 -0.5 80.35 -0.35 80.5 0.0 80.35 0.35 80.0 0.5 79.65 0.35 79.5 0.0 79.65 -0.35 M-116.35 -0.35 L-116.0 -0.5 -115.65 -0.35 -115.5 0.0 -115.65 0.35 -116.0 0.5 -116.35 0.35 -116.5 0.0 -116.35 -0.35 M-111.65 -0.35 L-111.5 0.0 -111.65 0.35 -112.0 0.5 -112.35 0.35 -112.5 0.0 -112.35 -0.35 -112.0 -0.5 -111.65 -0.35 M-104.5 0.0 L-104.35 -0.35 -104.0 -0.5 -103.65 -0.35 -103.5 0.0 -103.65 0.35 -104.0 0.5 -104.35 0.35 -104.5 0.0 M-108.35 -0.35 L-108.0 -0.5 -107.65 -0.35 -107.5 0.0 -107.65 0.35 -108.0 0.5 -108.35 0.35 -108.5 0.0 -108.35 -0.35 M-100.35 -0.35 L-100.0 -0.5 -99.65 -0.35 -99.5 0.0 -99.65 0.35 -100.0 0.5 -100.35 0.35 -100.5 0.0 -100.35 -0.35 M-136.35 -0.35 L-136.0 -0.5 -135.65 -0.35 -135.5 0.0 -135.65 0.35 -136.0 0.5 -136.35 0.35 -136.5 0.0 -136.35 -0.35 M-131.65 -0.35 L-131.5 0.0 -131.65 0.35 -132.0 0.5 -132.35 0.35 -132.5 0.0 -132.35 -0.35 -132.0 -0.5 -131.65 -0.35 M-124.5 0.0 L-124.35 -0.35 -124.0 -0.5 -123.65 -0.35 -123.5 0.0 -123.65 0.35 -124.0 0.5 -124.35 0.35 -124.5 0.0 M-128.35 -0.35 L-128.0 -0.5 -127.65 -0.35 -127.5 0.0 -127.65 0.35 -128.0 0.5 -128.35 0.35 -128.5 0.0 -128.35 -0.35 M-119.65 -0.35 L-119.5 0.0 -119.65 0.35 Q-119.8 0.5 -120.0 0.5 L-120.35 0.35 -120.5 0.0 -120.35 -0.35 -120.0 -0.5 Q-119.8 -0.5 -119.65 -0.35 M-155.65 -0.35 L-155.5 0.0 -155.65 0.35 -156.0 0.5 -156.35 0.35 -156.5 0.0 -156.35 -0.35 -156.0 -0.5 -155.65 -0.35 M-159.5 0.0 L-159.65 0.35 -160.0 0.5 -160.35 0.35 -160.5 0.0 -160.35 -0.35 -160.0 -0.5 -159.65 -0.35 -159.5 0.0 M-151.65 -0.35 L-151.5 0.0 -151.65 0.35 -152.0 0.5 -152.35 0.35 -152.5 0.0 -152.35 -0.35 -152.0 -0.5 -151.65 -0.35 M-148.35 -0.35 L-148.0 -0.5 -147.65 -0.35 -147.5 0.0 -147.65 0.35 -148.0 0.5 -148.35 0.35 -148.5 0.0 -148.35 -0.35 M-140.35 -0.35 L-140.0 -0.5 -139.65 -0.35 -139.5 0.0 -139.65 0.35 -140.0 0.5 -140.35 0.35 -140.5 0.0 -140.35 -0.35 M-144.35 -0.35 L-144.0 -0.5 -143.65 -0.35 -143.5 0.0 -143.65 0.35 -144.0 0.5 -144.35 0.35 -144.5 0.0 -144.35 -0.35 M-176.35 -0.35 L-176.0 -0.5 -175.65 -0.35 -175.5 0.0 -175.65 0.35 -176.0 0.5 -176.35 0.35 -176.5 0.0 -176.35 -0.35 M-171.65 -0.35 L-171.5 0.0 -171.65 0.35 -172.0 0.5 -172.35 0.35 -172.5 0.0 -172.35 -0.35 -172.0 -0.5 -171.65 -0.35 M-168.35 -0.35 L-168.0 -0.5 -167.65 -0.35 -167.5 0.0 -167.65 0.35 -168.0 0.5 -168.35 0.35 -168.5 0.0 -168.35 -0.35 M-164.35 -0.35 L-164.0 -0.5 -163.65 -0.35 -163.5 0.0 -163.65 0.35 -164.0 0.5 -164.35 0.35 -164.5 0.0 -164.35 -0.35 M-36.35 -0.35 L-36.0 -0.5 Q-35.8 -0.5 -35.65 -0.35 L-35.5 0.0 -35.65 0.35 Q-35.8 0.5 -36.0 0.5 L-36.35 0.35 -36.5 0.0 -36.35 -0.35 M-28.35 -0.35 L-28.0 -0.5 -27.65 -0.35 -27.5 0.0 -27.65 0.35 -28.0 0.5 -28.35 0.35 -28.5 0.0 -28.35 -0.35 M-32.35 -0.35 L-32.0 -0.5 -31.65 -0.35 -31.5 0.0 -31.65 0.35 -32.0 0.5 -32.35 0.35 -32.5 0.0 -32.35 -0.35 M-23.65 -0.35 L-23.5 0.0 -23.65 0.35 -24.0 0.5 -24.35 0.35 -24.5 0.0 -24.35 -0.35 -24.0 -0.5 -23.65 -0.35 M-19.65 -0.35 L-19.5 0.0 -19.65 0.35 -20.0 0.5 -20.35 0.35 -20.5 0.0 -20.35 -0.35 -20.0 -0.5 -19.65 -0.35 M-56.35 -0.35 L-56.0 -0.5 -55.65 -0.35 -55.5 0.0 -55.65 0.35 -56.0 0.5 -56.35 0.35 -56.5 0.0 -56.35 -0.35 M-51.65 -0.35 L-51.5 0.0 -51.65 0.35 -52.0 0.5 -52.35 0.35 -52.5 0.0 -52.35 -0.35 -52.0 -0.5 -51.65 -0.35 M-43.65 -0.35 L-43.5 0.0 -43.65 0.35 -44.0 0.5 -44.35 0.35 -44.5 0.0 -44.35 -0.35 -44.0 -0.5 -43.65 -0.35 M-47.5 0.0 L-47.65 0.35 -48.0 0.5 -48.35 0.35 -48.5 0.0 -48.35 -0.35 -48.0 -0.5 -47.65 -0.35 -47.5 0.0 M-40.35 -0.35 L-40.0 -0.5 -39.65 -0.35 -39.5 0.0 -39.65 0.35 -40.0 0.5 -40.35 0.35 -40.5 0.0 -40.35 -0.35 M-76.35 -0.35 L-76.0 -0.5 -75.65 -0.35 -75.5 0.0 -75.65 0.35 -76.0 0.5 -76.35 0.35 -76.5 0.0 -76.35 -0.35 M-71.65 -0.35 L-71.5 0.0 -71.65 0.35 -72.0 0.5 -72.35 0.35 -72.5 0.0 -72.35 -0.35 -72.0 -0.5 -71.65 -0.35 M-63.65 -0.35 L-63.5 0.0 -63.65 0.35 -64.0 0.5 -64.35 0.35 -64.5 0.0 -64.35 -0.35 -64.0 -0.5 -63.65 -0.35 M-68.35 -0.35 L-68.0 -0.5 -67.65 -0.35 -67.5 0.0 -67.65 0.35 -68.0 0.5 -68.35 0.35 -68.5 0.0 -68.35 -0.35 M-59.65 -0.35 L-59.5 0.0 -59.65 0.35 -60.0 0.5 -60.35 0.35 -60.5 0.0 -60.35 -0.35 -60.0 -0.5 -59.65 -0.35 M-96.35 -0.35 L-96.0 -0.5 -95.65 -0.35 -95.5 0.0 -95.65 0.35 -96.0 0.5 -96.35 0.35 -96.5 0.0 -96.35 -0.35 M-91.65 -0.35 L-91.5 0.0 -91.65 0.35 -92.0 0.5 -92.35 0.35 -92.5 0.0 -92.35 -0.35 -92.0 -0.5 -91.65 -0.35 M-84.0 -0.5 L-83.65 -0.35 -83.5 0.0 -83.65 0.35 -84.0 0.5 -84.35 0.35 -84.5 0.0 -84.35 -0.35 -84.0 -0.5 M-88.35 -0.35 L-88.0 -0.5 -87.65 -0.35 -87.5 0.0 -87.65 0.35 -88.0 0.5 -88.35 0.35 -88.5 0.0 -88.35 -0.35 M-79.65 -0.35 L-79.5 0.0 -79.65 0.35 -80.0 0.5 -80.35 0.35 -80.5 0.0 -80.35 -0.35 -80.0 -0.5 -79.65 -0.35 M0.5 80.0 L0.35 80.35 0.0 80.5 -0.35 80.35 -0.5 80.0 -0.35 79.65 0.0 79.5 0.35 79.65 0.5 80.0 M-0.35 83.65 L0.0 83.5 0.35 83.65 0.5 84.0 0.35 84.35 0.0 84.5 -0.35 84.35 -0.5 84.0 -0.35 83.65 M-0.35 87.65 L0.0 87.5 0.35 87.65 0.5 88.0 0.35 88.35 0.0 88.5 -0.35 88.35 -0.5 88.0 -0.35 87.65 M0.5 92.0 L0.35 92.35 0.0 92.5 -0.35 92.35 -0.5 92.0 -0.35 91.65 0.0 91.5 0.35 91.65 0.5 92.0 M-0.5 96.0 L-0.35 95.65 0.0 95.5 0.35 95.65 0.5 96.0 0.35 96.35 0.0 96.5 -0.35 96.35 -0.5 96.0 M-0.35 99.65 L0.0 99.5 0.35 99.65 0.5 100.0 0.35 100.35 0.0 100.5 -0.35 100.35 -0.5 100.0 -0.35 99.65 M0.5 104.0 L0.35 104.35 0.0 104.5 -0.35 104.35 -0.5 104.0 -0.35 103.65 0.0 103.5 0.35 103.65 0.5 104.0 M-0.5 108.0 L-0.35 107.65 0.0 107.5 0.35 107.65 0.5 108.0 0.35 108.35 0.0 108.5 -0.35 108.35 -0.5 108.0 M0.35 111.65 L0.5 112.0 0.35 112.35 0.0 112.5 -0.35 112.35 -0.5 112.0 -0.35 111.65 0.0 111.5 0.35 111.65 M0.5 116.0 L0.35 116.35 0.0 116.5 -0.35 116.35 -0.5 116.0 -0.35 115.65 0.0 115.5 0.35 115.65 0.5 116.0 M-0.35 119.65 L0.0 119.5 0.35 119.65 0.5 120.0 0.35 120.35 0.0 120.5 -0.35 120.35 -0.5 120.0 -0.35 119.65","fill":"#666666","fillAlpha":1.0,"evenodd":true}]},"morphs":{},"bounds":{"1":[0.0,0.0,10.0,10.0],"3":[-176.5,-116.5,180.5,120.5]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"4":[[{"op":"script","src":"pixel._visible = 0;"},{"op":"place","depth":2,"id":2,"m":[1,0,0,1,0.0,0.0],"name":"pixel"},{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0]}]]},"labels":{},"root":[[{"op":"place","depth":1,"id":4,"m":[1,0,0,1,180.0,120.0],"events":{"enterFrame":"newX = Math.sin(a / 180 * 3.141592653589793) * h;\n   newY = Math.cos(a / 180 * 3.141592653589793) * h;\n   duplicateMovieClip(pixel,\"pixel\" + count,16384 + count);\n   this[\"pixel\" + count]._x = lateralCount;\n   this[\"pixel\" + count]._y = newY;\n   this[\"pixel\" + count]._rotation = a;\n   this[\"pixel\" + count]._xscale = lateralCount * 3.141592653589793;\n   this[\"pixel\" + count]._yscale = newY * 3.141592653589793;\n   if(a == 360)\n   {\n      a = 1;\n   }\n   else\n   {\n      a -= increment;\n      h = Number(h) + 0.05;\n   }\n   count = Number(count) + 1;\n   if(239 < lateralCount)\n   {\n      lateralCount = -240;\n   }\n   else\n   {\n      lateralCount = Number(lateralCount) + 1;\n   }","load":"h = 0;\n   a = 180;\n   circum = 3.141592653589793 * (h * h);\n   increment = 5;\n   count = 1;\n   lateralCount = -240;"}}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[{"op":"script","src":"stop();"}],[{"op":"script","src":"prevFrame();"}]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[]});
 </script>
 </body>
 </html>
