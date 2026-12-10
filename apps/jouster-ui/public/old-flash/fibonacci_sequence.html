@@ -40,7 +40,7 @@
 <main>
 <header><h1>fibonacci_sequence</h1><p>fibonacci_sequence.swf · 360×240 · 30 fps · 190 frames · Flash 6 · 2002-10-19</p></header>
 <div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
-<div class="notes"><strong>Not fully converted yet.</strong> This movie uses Flash features the canvas player does not support yet:<ul><li>character type not rendered yet: DefineEditTextTag</li><li>character type not rendered yet: DefineTextTag</li></ul></div>
+
 <h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Main timeline · frame 1<small>frame_1/DoAction.as</small></h3><pre><code>last_two = <span class="number">0</span>;
 last_one = <span class="number">1</span>;
 sequence = <span class="string">&quot;0, 1&quot;</span>;</code></pre></section><section class="script"><h3>Main timeline · frame 1 · instance of clip 1 at depth 3 · onClipEvent(enterFrame)<small>frame_1/PlaceObject2_1_3/CLIPACTIONRECORD onClipEvent(enterFrame).as</small></h3><pre><code><span class="kw">onClipEvent</span>(enterFrame){
@@ -151,6 +151,11 @@ var FlashPlayer = (function () {
     this.shape = key && player.scene.shapes[key] || null;
     this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
     this.ratio = 0;                    // shape tween position, 0..65535
+    this.field = key && player.scene.texts && player.scene.texts[key] || null;   // text field
+    this.button = key && player.scene.buttons && player.scene.buttons[key] || null;
+    this.buttonState = "up";
+    this.parts = null;                 // a button's characters: [{rec, clip}]
+    this.clipDepth = 0;                // > 0: this is a mask over depths up to clipDepth
     this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
     this.frame = -1;                   // 0-based current frame
     this.playing = true;
@@ -207,6 +212,21 @@ var FlashPlayer = (function () {
 
   Clip.prototype.enterFirstFrame = function () {
     if (this.frames) this.gotoFrame(0, true);
+    if (this.button && !this.parts) {
+      var self = this;
+      this.parts = this.button.records.slice().sort(function (a, b) { return a.depth - b.depth; })
+        .map(function (rec) {
+          var c = new Clip(self.player, rec.id, self);
+          c.depth = rec.depth; c.m = rec.m; c.cx = rec.cx || null; c.name = "";
+          if (c.frames) c.gotoFrame(0, true);
+          return { rec: rec, clip: c };
+        });
+    }
+    if (this.field && this.field.var && this.field.text) {
+      // a field shows its initial text by setting its variable, if that is unset
+      var v = this.player.fieldVar(this);
+      if (v && v.owner.vars[v.name] === undefined) v.owner.vars[v.name] = this.field.text;
+    }
     this.player.queue.push({ clip: this, event: "load" });
   };
 
@@ -246,6 +266,7 @@ var FlashPlayer = (function () {
           if (op.m) c.m = op.m;
           if (op.cx) c.cx = op.cx;
           if (op.ratio !== undefined) c.ratio = op.ratio;
+          if (op.clipDepth) c.clipDepth = op.clipDepth;
           this.addChild(c);
           continue;
         }
@@ -546,6 +567,26 @@ var FlashPlayer = (function () {
     var gks = this.globalKeys, ci = this.ci;
     Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
     this.compiled = new Map();
+    this.images = {};
+    Object.keys(scene.bitmaps || {}).forEach(function (id) {
+      var img = new Image();
+      img.src = scene.bitmaps[id];
+      this.images[id] = img;
+    }, this);
+    this.fontFamily = {};
+    Object.keys(scene.fonts || {}).forEach(function (id) {
+      var f = scene.fonts[id], family = "swf-font-" + scene.name + "-" + id;
+      this.fontFamily[id] = (f.woff ? '"' + family + '", ' : "") + (f.name ? '"' + f.name + '", ' : "") + "sans-serif";
+      if (f.woff && window.FontFace && document.fonts) {
+        new FontFace(family, "url(data:font/woff;base64," + f.woff + ")").load()
+          .then(function (face) { document.fonts.add(face); })
+          .catch(function () { /* falls back to the font's name, then sans-serif */ });
+      }
+    }, this);
+    this.focus = null;            // input text field being typed into
+    this.hover = null;            // button under the mouse
+    this.pressed = null;          // button the mouse went down on
+    this.buttonFns = {};
     this.errors = [];             // script errors, for checking a conversion
     this.start = performance.now();
     var dpr = window.devicePixelRatio || 1;
@@ -711,7 +752,7 @@ var FlashPlayer = (function () {
     var box = null, self = this;
     (function walk(c) {
       var wm = c.worldMatrix();
-      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      var b = c.shape || c.morph || c.field ? self.scene.bounds[String(c.id)] : null;
       if (b) {
         [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
           var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
@@ -722,6 +763,9 @@ var FlashPlayer = (function () {
             box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
           }
         });
+      }
+      if (c.parts) {  // a button measures as its current state
+        c.parts.forEach(function (part) { if (part.rec.states.indexOf(c.buttonState) >= 0) walk(part.clip); });
       }
       c.list.forEach(walk);
     })(clip);
@@ -736,19 +780,75 @@ var FlashPlayer = (function () {
   };
 
   Player.prototype.drawClip = function (clip, cx) {
-    var ctx = this.ctx, self = this;
+    var ctx = this.ctx, self = this, maskUntil = 0;
     if (clip.drawing) this.drawCommands(clip.drawing, cx);
     var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
     depths.forEach(function (depth) {
-      var c = clip.list.get(depth), m = c.m;
-      if (!c.visible) return;
-      var ccx = concatCx(c.cx, cx);
-      ctx.save();
-      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      if (c.shape) self.drawShape(c.id, c.shape, ccx);
-      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
-      self.drawClip(c, ccx);
-      ctx.restore();
+      var c = clip.list.get(depth);
+      if (maskUntil && depth > maskUntil) { ctx.restore(); maskUntil = 0; }
+      if (c.clipDepth) {
+        // a mask: not drawn itself; the depths above it, up to clipDepth, show only inside it
+        if (maskUntil) ctx.restore();
+        var outline = new Path2D();
+        self.addOutline(c, ctx.getTransform().multiply(new DOMMatrix(c.m)), outline);
+        ctx.save();
+        self.applyClip(outline);
+        maskUntil = c.clipDepth;
+        return;
+      }
+      self.drawChild(c, cx);
+    });
+    if (maskUntil) ctx.restore();
+  };
+
+  // Clip to a device-space outline while keeping the current transform.
+  Player.prototype.applyClip = function (outline) {
+    var ctx = this.ctx, t = ctx.getTransform();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clip(outline);
+    ctx.setTransform(t);
+  };
+
+  Player.prototype.drawChild = function (c, cx) {
+    if (!c.visible) return;
+    var ctx = this.ctx, m = c.m, self = this;
+    var ccx = concatCx(c.cx, cx);
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (c.shape) this.drawShape(c.id, c.shape, ccx);
+    else if (c.morph) this.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+    else if (c.field) this.drawField(c, ccx);
+    else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(c.buttonState) >= 0) self.drawChild(part.clip, ccx);
+      });
+    }
+    this.drawClip(c, ccx);
+    ctx.restore();
+  };
+
+  // Everything a clip draws, as one device-space outline (for masks and buttons' hit areas).
+  Player.prototype.addOutline = function (c, matrix, out, state) {
+    var self = this;
+    if (c.shape) {
+      c.shape.forEach(function (p, i) {
+        out.addPath(self.path(c.id, i, p.d), p.m ? matrix.multiply(new DOMMatrix(p.m)) : matrix);
+      });
+    } else if (c.morph) {
+      c.morph.forEach(function (p, i) { out.addPath(new Path2D(self.morphD(c.id, i, p, c.ratio / 65535)), matrix); });
+    } else if (c.field) {
+      var b = self.scene.bounds[String(c.id)], r = new Path2D();
+      r.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      out.addPath(r, matrix);
+    } else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(state || c.buttonState) >= 0) {
+          self.addOutline(part.clip, matrix.multiply(new DOMMatrix(part.clip.m)), out);
+        }
+      });
+    }
+    c.list.forEach(function (k) {
+      if (k.visible && !k.clipDepth) self.addOutline(k, matrix.multiply(new DOMMatrix(k.m)), out);
     });
   };
 
@@ -758,17 +858,22 @@ var FlashPlayer = (function () {
 
   // A shape tween: both outlines have the same commands, so blend their numbers.
   var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.morphD = function (id, i, p, t) {
+    var k = "m" + id + ":" + i;
+    var ends = this.paths[k] || (this.paths[k] = {
+      parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+    });
+    var d = ends.parts[0];
+    for (var j = 0; j < ends.a.length; j++) {
+      var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+      d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+    }
+    return d;
+  };
+
   Player.prototype.drawMorph = function (id, morph, t, cx) {
     for (var i = 0; i < morph.length; i++) {
-      var p = morph[i], k = "m" + id + ":" + i;
-      var ends = this.paths[k] || (this.paths[k] = {
-        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
-      });
-      var d = ends.parts[0];
-      for (var j = 0; j < ends.a.length; j++) {
-        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
-        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
-      }
+      var p = morph[i], d = this.morphD(id, i, p, t);
       var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
       var mixRgb = function (v) {
         if (!v) return v;
@@ -785,7 +890,21 @@ var FlashPlayer = (function () {
 
   Player.prototype.drawPath = function (p, path, cx) {
     var ctx = this.ctx;
+    if (p.m) { ctx.save(); ctx.transform(p.m[0], p.m[1], p.m[2], p.m[3], p.m[4], p.m[5]); }
     {
+      if (p.bitmap !== undefined) {
+        var img = this.images[p.bitmap];
+        if (img && img.complete && img.naturalWidth) {
+          var pat = ctx.createPattern(img, "repeat");
+          pat.setTransform(new DOMMatrix(p.bm));
+          ctx.save();
+          ctx.globalAlpha = cx ? Math.max(0, Math.min(1, cx.mult[3] + cx.add[3] / 255)) : 1;
+          ctx.imageSmoothingEnabled = !p.pixelated;
+          ctx.fillStyle = pat;
+          ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+          ctx.restore();
+        }
+      }
       if (p.fill) {
         ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
         ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
@@ -809,6 +928,176 @@ var FlashPlayer = (function () {
         }
       }
     }
+    if (p.m) ctx.restore();
+  };
+
+  // A text field's variable: {owner clip, name}. "name", "/path:name" and "path.name" forms.
+  Player.prototype.fieldVar = function (c) {
+    var s = String(c.field.var), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+    var owner = at < 0 ? c.parent : this.resolve(c.parent, s.slice(0, at) || "/");
+    return owner ? { owner: owner, name: key(owner, at < 0 ? s : s.slice(at + 1)) } : null;
+  };
+
+  Player.prototype.drawField = function (c, cx) {
+    var f = c.field, ctx = this.ctx, b = f.bounds, value;
+    if (f.var) {
+      var v = this.fieldVar(c);
+      value = v ? v.owner.vars[v.name] : undefined;
+    } else {
+      value = c.vars[key(c, "text")];
+      if (value === undefined) value = f.text;
+    }
+    var text = value === undefined || value === null ? "" : String(value);
+    if (f.password) text = text.replace(/./g, "*");
+    var focused = this.focus === c;
+    if (f.html) text = text.replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    var w = b[2] - b[0], h = b[3] - b[1];
+    ctx.save();
+    if (f.border) {
+      ctx.fillStyle = colour("#ffffff", 1, cx); ctx.fillRect(b[0], b[1], w, h);
+      ctx.strokeStyle = colour("#000000", 1, cx); ctx.lineWidth = 1; ctx.strokeRect(b[0], b[1], w, h);
+    }
+    var clip = new Path2D(); clip.rect(b[0], b[1], w, h); ctx.clip(clip);
+    ctx.font = f.size + "px " + (this.fontFamily[f.font] || "sans-serif");
+    ctx.fillStyle = colour(f.color.slice(0, 3), f.color[3] / 255, cx);
+    ctx.textBaseline = "alphabetic";
+    var inner = w - 4 - f.margin[0] - f.margin[1], lines = [];
+    text.split(/\r\n|\r|\n/).forEach(function (para, i) {
+      if (!f.multiline && i > 0) { lines[lines.length - 1] += " " + para; return; }
+      if (!f.wrap) { lines.push(para); return; }
+      var line = "";
+      para.split(/(\s+)/).forEach(function (word) {
+        if (line && ctx.measureText(line + word).width > inner && word.trim()) { lines.push(line.replace(/\s+$/, "")); line = word.replace(/^\s+/, ""); }
+        else line += word;
+      });
+      lines.push(line);
+    });
+    var lineHeight = f.size * 1.15 + f.leading, y = b[1] + 2 + f.size * 0.9;
+    lines.forEach(function (line, i) {
+      var lw = ctx.measureText(line).width, x = b[0] + 2 + f.margin[0];
+      if (f.align === 1) x = b[2] - 2 - f.margin[1] - lw;
+      else if (f.align === 2) x = b[0] + 2 + f.margin[0] + (inner - lw) / 2;
+      ctx.fillText(line, x, y);
+      // a blinking caret after the text of a focused input field
+      if (focused && i === lines.length - 1 && Math.floor(performance.now() / 530) % 2 === 0) {
+        ctx.fillRect(x + lw + 1, y - f.size * 0.85, 1, f.size);
+      }
+      y += lineHeight;
+    });
+    ctx.restore();
+  };
+
+  /* input text fields */
+
+  Player.prototype.fieldAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var found = null, self = this;
+    (function search(clip, matrix) {
+      clip.list.forEach(function (c) {
+        if (!c.visible || c.removed || c.clipDepth) return;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.field && c.field.input) {
+          var area = new Path2D();
+          self.addOutline(c, m, area);
+          if (probe.isPointInPath(area, x, y)) found = c;
+        }
+        search(c, m);
+      });
+    })(this.root, new DOMMatrix());
+    return found;
+  };
+
+  // The variable a field shows: {owner, name}; a field with none keeps its own "text".
+  Player.prototype.fieldTarget = function (c) {
+    return c.field.var ? this.fieldVar(c) : { owner: c, name: key(c, "text") };
+  };
+
+  // Typing goes through a hidden textarea, so keyboards on phones and input methods work.
+  Player.prototype.focusField = function (c) {
+    this.focus = c || null;
+    var ta = this.textInput, self = this;
+    if (!c) { if (ta && document.activeElement === ta) ta.blur(); return; }
+    if (!ta) {
+      ta = this.textInput = document.createElement("textarea");
+      ta.setAttribute("aria-label", "Text field");
+      ta.setAttribute("autocomplete", "off");
+      ta.spellcheck = false;
+      ta.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;resize:none;";
+      document.body.appendChild(ta);
+      ta.addEventListener("input", function () {
+        var t = self.focus && self.fieldTarget(self.focus);
+        if (t) t.owner.vars[t.name] = ta.value.replace(/\r?\n/g, "\r");
+      });
+      ta.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !(self.focus && self.focus.field.multiline)) e.preventDefault();
+      });
+      ta.addEventListener("blur", function () { self.focus = null; });
+    }
+    var t = this.fieldTarget(c), v = t ? t.owner.vars[t.name] : "";
+    ta.value = v === undefined || v === null ? "" : String(v).replace(/\r/g, "\n");
+    ta.maxLength = c.field.maxLength || 524288;
+    var r = this.canvas.getBoundingClientRect();
+    ta.style.left = r.left + "px"; ta.style.top = r.top + "px";
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+
+  /* buttons */
+
+  // The topmost button whose hit area is under (x, y), in stage coordinates.
+  Player.prototype.buttonAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var self = this;
+    function search(clip, matrix) {
+      var depths = Array.from(clip.list.keys()).sort(function (a, b) { return b - a; });
+      for (var i = 0; i < depths.length; i++) {
+        var c = clip.list.get(depths[i]);
+        if (!c.visible || c.removed || c.clipDepth) continue;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.parts) {
+          var area = new Path2D();
+          self.addOutline(c, m, area, "hit");
+          if (probe.isPointInPath(area, x, y)) return c;
+        } else {
+          var found = search(c, m);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    return search(this.root, new DOMMatrix());
+  };
+
+  Player.prototype.fireButton = function (b, event) {
+    if (!event || !b.button.events[event]) return;
+    var fns = this.buttonFns[b.id] || (this.buttonFns[b.id] = this.compileEvents(b.button.events));
+    // a button's handlers run in the timeline that holds the button
+    this.run(b.parent, fns[event]);
+  };
+
+  Player.prototype.pointer = function (type) {
+    var hit = this.buttonAt(this.mouse.x, this.mouse.y), was = this.hover, pressed = this.pressed;
+    if (was && was.removed) was = this.hover = null;
+    if (pressed && pressed.removed) pressed = this.pressed = null;
+    if (hit !== was) {
+      if (was) { was.buttonState = "up"; this.fireButton(was, pressed === was ? "dragOut" : pressed ? null : "rollOut"); }
+      if (hit) {
+        hit.buttonState = pressed === hit ? "down" : pressed ? "up" : "over";
+        this.fireButton(hit, pressed === hit ? "dragOver" : pressed ? null : "rollOver");
+      }
+      this.hover = hit;
+    }
+    if (type === "down" && !hit) this.focusField(this.fieldAt(this.mouse.x, this.mouse.y));
+    var overField = !hit && this.fieldAt(this.mouse.x, this.mouse.y);
+    if (type === "down" && hit) { this.pressed = hit; hit.buttonState = "down"; this.fireButton(hit, "press"); }
+    if (type === "up" && pressed) {
+      this.pressed = null;
+      if (hit === pressed) { pressed.buttonState = "over"; this.fireButton(pressed, "release"); }
+      else { pressed.buttonState = "up"; this.fireButton(pressed, "releaseOutside"); }
+    }
+    this.canvas.style.cursor = hit ? "pointer" : overField ? "text" : "";
+    this.flush();
   };
 
   // Drawing API: strokes are drawn as they go, fills close on endFill.
@@ -895,7 +1184,12 @@ var FlashPlayer = (function () {
       mbord: function (s) { return String(s).charCodeAt(0); },
       mblength: function (s) { return String(s).length; },
       mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
-      getURL: function (url, win) { window.open(url, win || "_self"); },
+      // Links to the web open in a new tab; relative ones (files next to the old SWF) are gone.
+      getURL: function (url) {
+        var u = String(url);
+        if (/^https?:\/\//i.test(u)) window.open(u, "_blank", "noopener");
+        else console.warn("getURL(" + u + "): not available in this conversion");
+      },
       fscommand: function () {},
       play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
       gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
@@ -961,14 +1255,18 @@ var FlashPlayer = (function () {
       pos(e);
       if (player.drag) player.updateDrag();
       player.root.dispatch("mouseMove"); player.flush();
+      player.pointer("move");
     });
     canvas.addEventListener("mousedown", function (e) {
+      e.preventDefault(); // keep focus where the player puts it (a text field), and no text selection
       pos(e); player.mouse.down = true;
       player.root.dispatch("mouseDown"); player.flush();
+      player.pointer("down");
     });
     window.addEventListener("mouseup", function (e) {
       pos(e); player.mouse.down = false;
       player.root.dispatch("mouseUp"); player.flush();
+      player.pointer("up");
     });
     window.addEventListener("keydown", function (e) {
       player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
@@ -1016,7 +1314,7 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"fibonacci_sequence","version":6,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{},"morphs":{},"bounds":{},"sprites":{"1":[[]]},"labels":{},"root":[[{"op":"script","src":"last_two = 0;\nlast_one = 1;\nsequence = \"0, 1\";"},{"op":"place","depth":3,"id":1,"m":[1,0,0,1,395.85,-74.15],"events":{"enterFrame":"if(count > 0)\n   {\n      _parent.next_num = _parent.last_one + _parent.last_two;\n      _parent.last_two = _parent.last_one;\n      _parent.last_one = _parent.next_num;\n      _parent.current_sequence = _parent.sequence;\n      _parent.sequence = _parent.current_sequence + \", \" + _parent.next_num;\n      count = Number(count) - 1;\n   }","load":"count = 100;"}},{"op":"place","depth":2,"id":3,"m":[1,0,0,1,3.0,3.35]},{"op":"place","depth":1,"id":5,"m":[1,0,0,1,3.0,29.25]}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[{"op":"remove","depth":3},{"op":"script","src":"stop();"}]],"warnings":["character type not rendered yet: DefineEditTextTag","character type not rendered yet: DefineTextTag"]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"fibonacci_sequence","version":6,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"3":[{"d":"M3.1 -36.95 L22.3 -36.95 22.3 -31.3 10.8 -31.3 10.8 -21.8 21.75 -21.8 21.75 -16.1 10.8 -16.1 10.8 0.0 3.1 0.0 3.1 -36.95","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,0.0,15.5]},{"d":"M3.5 -25.85 L10.7 -25.85 10.7 0.0 3.5 0.0 3.5 -25.85 M3.5 -36.95 L10.7 -36.95 10.7 -31.3 3.5 -31.3 3.5 -36.95","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,7.1,15.5]},{"d":"M16.1 -13.15 L16.0 -17.7 Q15.85 -19.7 15.2 -20.8 14.55 -21.9 13.0 -21.9 11.55 -21.9 10.95 -20.8 10.35 -19.7 10.2 -17.7 L10.1 -13.15 Q10.05 -8.3 10.65 -6.1 11.25 -3.9 13.0 -3.95 14.95 -3.9 15.55 -6.1 16.15 -8.3 16.1 -13.15 M2.9 -36.95 L10.1 -36.95 10.1 -23.4 10.2 -23.4 Q11.3 -25.0 12.75 -25.7 14.15 -26.4 16.1 -26.35 18.8 -26.3 20.25 -25.0 21.75 -23.75 22.35 -21.7 L23.1 -17.35 23.15 -13.1 23.1 -8.7 Q22.95 -6.4 22.35 -4.3 21.75 -2.2 20.2 -0.85 18.7 0.5 15.95 0.55 13.85 0.55 12.35 -0.2 10.85 -1.0 9.85 -2.85 L9.75 -2.85 9.75 0.0 2.9 0.0 2.9 -36.95","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,11.55,15.5]},{"d":"M16.15 -13.65 L15.95 -18.15 Q15.75 -19.95 15.05 -20.85 14.3 -21.75 12.8 -21.75 11.3 -21.75 10.6 -20.85 9.85 -19.95 9.65 -18.15 9.45 -16.35 9.5 -13.65 9.45 -9.75 9.75 -7.65 10.05 -5.55 10.75 -4.8 11.5 -4.0 12.8 -4.05 14.15 -4.0 14.85 -4.8 15.6 -5.55 15.85 -7.65 L16.15 -13.65 M7.15 -25.3 Q9.25 -26.35 12.8 -26.35 16.35 -26.35 18.5 -25.3 20.6 -24.25 21.65 -22.45 22.7 -20.65 23.05 -18.3 23.4 -15.9 23.35 -13.25 23.4 -10.2 23.0 -7.65 22.65 -5.15 21.6 -3.3 20.5 -1.5 18.4 -0.5 16.3 0.5 12.8 0.55 9.35 0.5 7.25 -0.5 5.1 -1.5 4.05 -3.3 2.95 -5.15 2.6 -7.65 2.25 -10.2 2.25 -13.25 2.25 -15.9 2.55 -18.3 2.9 -20.65 3.95 -22.45 5.0 -24.25 7.15 -25.3","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,19.55,15.5]},{"d":"M12.75 -25.65 L14.4 -26.2 16.3 -26.35 Q18.0 -26.35 19.5 -25.7 20.95 -25.05 21.8 -23.8 22.7 -22.5 22.75 -20.7 L22.75 0.0 15.5 0.0 15.5 -17.8 Q15.55 -19.55 15.0 -20.7 14.5 -21.85 12.8 -21.9 11.15 -21.85 10.6 -20.7 10.05 -19.55 10.1 -17.8 L10.1 0.0 2.9 0.0 2.9 -25.85 10.1 -25.85 10.1 -23.25 10.2 -23.25 11.4 -24.7 12.75 -25.65","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,27.55,15.5]},{"d":"M10.0 -11.2 Q9.2 -10.3 9.2 -8.05 9.15 -7.1 9.35 -6.15 9.55 -5.2 10.1 -4.6 10.7 -3.95 11.85 -3.95 13.4 -3.95 14.2 -4.85 14.95 -5.8 15.2 -7.15 L15.45 -9.95 15.4 -12.5 12.2 -12.3 Q10.8 -12.1 10.0 -11.2 M8.35 -26.0 L12.15 -26.35 17.65 -25.65 Q19.7 -25.0 20.75 -23.8 21.8 -22.6 22.15 -21.05 22.5 -19.5 22.5 -17.7 L22.5 -4.8 22.6 -2.4 22.85 0.0 16.15 0.0 15.85 -3.4 15.7 -3.4 Q14.6 -1.4 12.95 -0.45 11.3 0.55 9.0 0.55 6.5 0.5 4.95 -0.6 3.45 -1.7 2.8 -3.55 2.1 -5.45 2.1 -7.7 2.15 -10.9 3.25 -12.7 4.35 -14.55 6.25 -15.35 8.15 -16.2 10.5 -16.4 L15.4 -16.55 15.4 -18.55 Q15.5 -20.2 14.95 -21.25 14.4 -22.3 12.5 -22.3 11.25 -22.3 10.7 -21.75 10.1 -21.2 9.95 -20.3 L9.8 -18.4 2.7 -18.4 Q2.7 -20.7 3.4 -22.25 4.1 -23.8 5.4 -24.65 6.6 -25.6 8.35 -26.0","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,35.55,15.5]},{"d":"M7.15 -25.3 Q9.25 -26.35 12.8 -26.35 17.85 -26.4 20.55 -24.05 23.25 -21.7 23.25 -16.65 L16.05 -16.65 Q16.05 -19.5 15.25 -20.65 14.5 -21.8 12.8 -21.75 11.3 -21.75 10.6 -20.85 9.85 -19.95 9.65 -18.15 9.45 -16.35 9.5 -13.65 9.45 -9.75 9.75 -7.65 10.05 -5.55 10.75 -4.8 11.5 -4.0 12.8 -4.05 14.5 -4.1 15.3 -5.5 16.15 -6.95 16.15 -9.5 L23.35 -9.5 Q23.35 -4.25 20.6 -1.85 17.9 0.55 12.8 0.55 9.35 0.5 7.25 -0.5 5.1 -1.5 4.05 -3.3 2.95 -5.15 2.6 -7.65 2.25 -10.2 2.25 -13.25 2.25 -15.9 2.55 -18.3 2.9 -20.65 3.95 -22.45 5.0 -24.25 7.15 -25.3","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,43.55,15.5]},{"d":"M7.15 -25.3 Q9.25 -26.35 12.8 -26.35 17.85 -26.4 20.55 -24.05 23.25 -21.7 23.25 -16.65 L16.05 -16.65 Q16.05 -19.5 15.25 -20.65 14.5 -21.8 12.8 -21.75 11.3 -21.75 10.6 -20.85 9.85 -19.95 9.65 -18.15 9.45 -16.35 9.5 -13.65 9.45 -9.75 9.75 -7.65 10.05 -5.55 10.75 -4.8 11.5 -4.0 12.8 -4.05 14.5 -4.1 15.3 -5.5 16.15 -6.95 16.15 -9.5 L23.35 -9.5 Q23.35 -4.25 20.6 -1.85 17.9 0.55 12.8 0.55 9.35 0.5 7.25 -0.5 5.1 -1.5 4.05 -3.3 2.95 -5.15 2.6 -7.65 2.25 -10.2 2.25 -13.25 2.25 -15.9 2.55 -18.3 2.9 -20.65 3.95 -22.45 5.0 -24.25 7.15 -25.3","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,51.55,15.5]},{"d":"M3.5 -25.85 L10.7 -25.85 10.7 0.0 3.5 0.0 3.5 -25.85 M3.5 -36.95 L10.7 -36.95 10.7 -31.3 3.5 -31.3 3.5 -36.95","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,59.55,15.5]},{"d":"M23.35 -34.95 Q26.1 -32.25 25.7 -26.45 L18.2 -26.45 17.95 -29.15 Q17.7 -30.4 16.9 -31.25 16.15 -32.05 14.6 -32.05 12.7 -32.05 11.65 -31.05 10.65 -30.05 10.6 -28.1 10.65 -26.05 12.25 -24.65 13.8 -23.25 16.1 -22.1 L20.7 -19.4 Q23.0 -17.95 24.55 -15.75 26.1 -13.5 26.15 -10.05 26.15 -6.5 24.95 -4.35 23.8 -2.2 21.9 -1.1 20.05 -0.05 17.75 0.3 L13.25 0.65 Q8.55 0.6 6.1 -1.05 3.65 -2.7 2.85 -5.45 2.05 -8.15 2.3 -11.4 L10.05 -11.4 Q10.0 -9.6 10.25 -8.15 10.45 -6.65 11.4 -5.8 12.35 -4.9 14.45 -4.9 16.4 -4.9 17.35 -6.05 18.35 -7.2 18.35 -9.1 18.3 -11.05 16.7 -12.45 15.15 -13.9 12.85 -15.15 L8.25 -18.0 Q5.95 -19.5 4.4 -21.7 2.85 -23.9 2.8 -27.2 2.75 -30.1 3.85 -32.45 4.95 -34.8 7.6 -36.2 10.3 -37.55 14.95 -37.6 20.6 -37.6 23.35 -34.95","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,67.55,15.5]},{"d":"M16.15 -15.8 L16.05 -18.5 Q15.9 -19.9 15.2 -20.9 14.5 -21.85 12.8 -21.9 11.2 -21.85 10.5 -20.8 9.8 -19.8 9.65 -18.35 L9.55 -15.8 16.15 -15.8 M7.15 -25.3 Q9.25 -26.35 12.8 -26.35 16.45 -26.35 18.6 -25.25 20.75 -24.15 21.85 -22.2 22.9 -20.2 23.2 -17.55 23.5 -14.9 23.35 -11.75 L9.55 -11.75 Q9.5 -10.15 9.7 -8.4 9.85 -6.65 10.55 -5.35 11.25 -4.1 12.8 -4.05 14.1 -4.1 14.75 -4.8 15.4 -5.45 15.65 -6.55 L15.9 -8.7 23.2 -8.7 Q23.15 -6.55 22.45 -4.85 21.75 -3.15 20.45 -1.95 19.2 -0.75 17.25 -0.1 15.35 0.55 12.8 0.55 9.35 0.5 7.25 -0.5 5.1 -1.5 4.05 -3.3 2.95 -5.15 2.6 -7.65 2.25 -10.2 2.25 -13.25 2.25 -15.9 2.55 -18.3 2.9 -20.65 3.95 -22.45 5.0 -24.25 7.15 -25.3","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,76.45,15.5]},{"d":"M15.5 -13.15 L15.4 -17.7 Q15.3 -19.65 14.65 -20.75 14.05 -21.85 12.6 -21.9 11.05 -21.85 10.4 -20.75 9.75 -19.65 9.65 -17.7 L9.55 -13.15 Q9.5 -8.3 10.1 -6.1 10.7 -3.9 12.6 -3.9 14.4 -3.9 15.0 -6.1 15.55 -8.3 15.5 -13.15 M5.4 -25.0 Q6.9 -26.3 9.7 -26.35 11.75 -26.4 13.25 -25.6 14.8 -24.85 15.75 -23.0 L15.85 -23.0 15.85 -25.85 22.75 -25.85 22.75 11.15 15.5 11.15 15.5 -2.45 15.4 -2.45 Q14.3 -0.8 12.9 -0.1 L9.55 0.55 Q6.85 0.5 5.35 -0.8 3.9 -2.1 3.25 -4.15 2.65 -6.2 2.55 -8.45 L2.45 -12.75 2.55 -17.1 Q2.65 -19.45 3.25 -21.55 3.9 -23.65 5.4 -25.0","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,84.45,15.5]},{"d":"M2.9 -25.85 L10.1 -25.85 10.1 -7.95 Q10.05 -6.15 10.6 -5.05 11.15 -3.95 12.8 -3.95 14.5 -3.95 15.0 -5.05 15.55 -6.15 15.5 -7.95 L15.5 -25.85 22.75 -25.85 22.75 -5.1 22.8 -2.55 23.0 0.0 15.5 0.0 15.5 -2.6 15.4 -2.6 Q14.35 -0.9 12.85 -0.15 11.35 0.55 9.35 0.55 7.6 0.55 6.15 -0.15 4.7 -0.8 3.8 -2.05 2.9 -3.3 2.9 -5.1 L2.9 -25.85","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,92.45,15.5]},{"d":"M16.15 -15.8 L16.05 -18.5 Q15.9 -19.9 15.2 -20.9 14.5 -21.85 12.8 -21.9 11.2 -21.85 10.5 -20.8 9.8 -19.8 9.65 -18.35 L9.55 -15.8 16.15 -15.8 M7.15 -25.3 Q9.25 -26.35 12.8 -26.35 16.45 -26.35 18.6 -25.25 20.75 -24.15 21.85 -22.2 22.9 -20.2 23.2 -17.55 23.5 -14.9 23.35 -11.75 L9.55 -11.75 Q9.5 -10.15 9.7 -8.4 9.85 -6.65 10.55 -5.35 11.25 -4.1 12.8 -4.05 14.1 -4.1 14.75 -4.8 15.4 -5.45 15.65 -6.55 L15.9 -8.7 23.2 -8.7 Q23.15 -6.55 22.45 -4.85 21.75 -3.15 20.45 -1.95 19.2 -0.75 17.25 -0.1 15.35 0.55 12.8 0.55 9.35 0.5 7.25 -0.5 5.1 -1.5 4.05 -3.3 2.95 -5.15 2.6 -7.65 2.25 -10.2 2.25 -13.25 2.25 -15.9 2.55 -18.3 2.9 -20.65 3.95 -22.45 5.0 -24.25 7.15 -25.3","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,100.45,15.5]},{"d":"M12.75 -25.65 L14.4 -26.2 16.3 -26.35 Q18.0 -26.35 19.5 -25.7 20.95 -25.05 21.8 -23.8 22.7 -22.5 22.75 -20.7 L22.75 0.0 15.5 0.0 15.5 -17.8 Q15.55 -19.55 15.0 -20.7 14.5 -21.85 12.8 -21.9 11.15 -21.85 10.6 -20.7 10.05 -19.55 10.1 -17.8 L10.1 0.0 2.9 0.0 2.9 -25.85 10.1 -25.85 10.1 -23.25 10.2 -23.25 11.4 -24.7 12.75 -25.65","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,108.45,15.5]},{"d":"M7.15 -25.3 Q9.25 -26.35 12.8 -26.35 17.85 -26.4 20.55 -24.05 23.25 -21.7 23.25 -16.65 L16.05 -16.65 Q16.05 -19.5 15.25 -20.65 14.5 -21.8 12.8 -21.75 11.3 -21.75 10.6 -20.85 9.85 -19.95 9.65 -18.15 9.45 -16.35 9.5 -13.65 9.45 -9.75 9.75 -7.65 10.05 -5.55 10.75 -4.8 11.5 -4.0 12.8 -4.05 14.5 -4.1 15.3 -5.5 16.15 -6.95 16.15 -9.5 L23.35 -9.5 Q23.35 -4.25 20.6 -1.85 17.9 0.55 12.8 0.55 9.35 0.5 7.25 -0.5 5.1 -1.5 4.05 -3.3 2.95 -5.15 2.6 -7.65 2.25 -10.2 2.25 -13.25 2.25 -15.9 2.55 -18.3 2.9 -20.65 3.95 -22.45 5.0 -24.25 7.15 -25.3","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,116.45,15.5]},{"d":"M16.15 -15.8 L16.05 -18.5 Q15.9 -19.9 15.2 -20.9 14.5 -21.85 12.8 -21.9 11.2 -21.85 10.5 -20.8 9.8 -19.8 9.65 -18.35 L9.55 -15.8 16.15 -15.8 M7.15 -25.3 Q9.25 -26.35 12.8 -26.35 16.45 -26.35 18.6 -25.25 20.75 -24.15 21.85 -22.2 22.9 -20.2 23.2 -17.55 23.5 -14.9 23.35 -11.75 L9.55 -11.75 Q9.5 -10.15 9.7 -8.4 9.85 -6.65 10.55 -5.35 11.25 -4.1 12.8 -4.05 14.1 -4.1 14.75 -4.8 15.4 -5.45 15.65 -6.55 L15.9 -8.7 23.2 -8.7 Q23.15 -6.55 22.45 -4.85 21.75 -3.15 20.45 -1.95 19.2 -0.75 17.25 -0.1 15.35 0.55 12.8 0.55 9.35 0.5 7.25 -0.5 5.1 -1.5 4.05 -3.3 2.95 -5.15 2.6 -7.65 2.25 -10.2 2.25 -13.25 2.25 -15.9 2.55 -18.3 2.9 -20.65 3.95 -22.45 5.0 -24.25 7.15 -25.3","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,124.45,15.5]},{"d":"M2.6 -25.85 L8.75 -25.85 8.75 -19.1 2.6 -19.1 2.6 -25.85 M2.6 -6.75 L8.75 -6.75 8.75 0.0 2.6 0.0 2.6 -6.75","fill":"#000000","fillAlpha":1.0,"evenodd":true,"m":[0.3125,0.0,0.0,0.3125,132.45,15.5]}]},"morphs":{},"bounds":{"3":[0.95,3.75,142.25,19.0],"5":[-2.0,-2.0,351.95,205.75]},"sprites":{"1":[[]]},"labels":{},"root":[[{"op":"script","src":"last_two = 0;\nlast_one = 1;\nsequence = \"0, 1\";"},{"op":"place","depth":3,"id":1,"m":[1,0,0,1,395.85,-74.15],"events":{"enterFrame":"if(count > 0)\n   {\n      _parent.next_num = _parent.last_one + _parent.last_two;\n      _parent.last_two = _parent.last_one;\n      _parent.last_one = _parent.next_num;\n      _parent.current_sequence = _parent.sequence;\n      _parent.sequence = _parent.current_sequence + \", \" + _parent.next_num;\n      count = Number(count) - 1;\n   }","load":"count = 100;"}},{"op":"place","depth":2,"id":3,"m":[1,0,0,1,3.0,3.35]},{"op":"place","depth":1,"id":5,"m":[1,0,0,1,3.0,29.25]}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[{"op":"remove","depth":3},{"op":"script","src":"stop();"}]],"bitmaps":{},"texts":{"5":{"bounds":[-2.0,-2.0,351.95,205.75],"var":"sequence","text":"","size":10.0,"color":[0,0,0,255],"align":0,"multiline":true,"wrap":true,"leading":2.0,"margin":[0.0,0.0],"border":false,"html":false,"input":false,"password":false,"maxLength":0,"font":"4"}},"buttons":{},"fonts":{"4":{"name":"Verdana","woff":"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"}},"warnings":[]});
 </script>
 </body>
 </html>

@@ -137,6 +137,11 @@ var FlashPlayer = (function () {
     this.shape = key && player.scene.shapes[key] || null;
     this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
     this.ratio = 0;                    // shape tween position, 0..65535
+    this.field = key && player.scene.texts && player.scene.texts[key] || null;   // text field
+    this.button = key && player.scene.buttons && player.scene.buttons[key] || null;
+    this.buttonState = "up";
+    this.parts = null;                 // a button's characters: [{rec, clip}]
+    this.clipDepth = 0;                // > 0: this is a mask over depths up to clipDepth
     this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
     this.frame = -1;                   // 0-based current frame
     this.playing = true;
@@ -193,6 +198,21 @@ var FlashPlayer = (function () {
 
   Clip.prototype.enterFirstFrame = function () {
     if (this.frames) this.gotoFrame(0, true);
+    if (this.button && !this.parts) {
+      var self = this;
+      this.parts = this.button.records.slice().sort(function (a, b) { return a.depth - b.depth; })
+        .map(function (rec) {
+          var c = new Clip(self.player, rec.id, self);
+          c.depth = rec.depth; c.m = rec.m; c.cx = rec.cx || null; c.name = "";
+          if (c.frames) c.gotoFrame(0, true);
+          return { rec: rec, clip: c };
+        });
+    }
+    if (this.field && this.field.var && this.field.text) {
+      // a field shows its initial text by setting its variable, if that is unset
+      var v = this.player.fieldVar(this);
+      if (v && v.owner.vars[v.name] === undefined) v.owner.vars[v.name] = this.field.text;
+    }
     this.player.queue.push({ clip: this, event: "load" });
   };
 
@@ -232,6 +252,7 @@ var FlashPlayer = (function () {
           if (op.m) c.m = op.m;
           if (op.cx) c.cx = op.cx;
           if (op.ratio !== undefined) c.ratio = op.ratio;
+          if (op.clipDepth) c.clipDepth = op.clipDepth;
           this.addChild(c);
           continue;
         }
@@ -532,6 +553,26 @@ var FlashPlayer = (function () {
     var gks = this.globalKeys, ci = this.ci;
     Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
     this.compiled = new Map();
+    this.images = {};
+    Object.keys(scene.bitmaps || {}).forEach(function (id) {
+      var img = new Image();
+      img.src = scene.bitmaps[id];
+      this.images[id] = img;
+    }, this);
+    this.fontFamily = {};
+    Object.keys(scene.fonts || {}).forEach(function (id) {
+      var f = scene.fonts[id], family = "swf-font-" + scene.name + "-" + id;
+      this.fontFamily[id] = (f.woff ? '"' + family + '", ' : "") + (f.name ? '"' + f.name + '", ' : "") + "sans-serif";
+      if (f.woff && window.FontFace && document.fonts) {
+        new FontFace(family, "url(data:font/woff;base64," + f.woff + ")").load()
+          .then(function (face) { document.fonts.add(face); })
+          .catch(function () { /* falls back to the font's name, then sans-serif */ });
+      }
+    }, this);
+    this.focus = null;            // input text field being typed into
+    this.hover = null;            // button under the mouse
+    this.pressed = null;          // button the mouse went down on
+    this.buttonFns = {};
     this.errors = [];             // script errors, for checking a conversion
     this.start = performance.now();
     var dpr = window.devicePixelRatio || 1;
@@ -697,7 +738,7 @@ var FlashPlayer = (function () {
     var box = null, self = this;
     (function walk(c) {
       var wm = c.worldMatrix();
-      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      var b = c.shape || c.morph || c.field ? self.scene.bounds[String(c.id)] : null;
       if (b) {
         [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
           var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
@@ -708,6 +749,9 @@ var FlashPlayer = (function () {
             box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
           }
         });
+      }
+      if (c.parts) {  // a button measures as its current state
+        c.parts.forEach(function (part) { if (part.rec.states.indexOf(c.buttonState) >= 0) walk(part.clip); });
       }
       c.list.forEach(walk);
     })(clip);
@@ -722,19 +766,75 @@ var FlashPlayer = (function () {
   };
 
   Player.prototype.drawClip = function (clip, cx) {
-    var ctx = this.ctx, self = this;
+    var ctx = this.ctx, self = this, maskUntil = 0;
     if (clip.drawing) this.drawCommands(clip.drawing, cx);
     var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
     depths.forEach(function (depth) {
-      var c = clip.list.get(depth), m = c.m;
-      if (!c.visible) return;
-      var ccx = concatCx(c.cx, cx);
-      ctx.save();
-      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      if (c.shape) self.drawShape(c.id, c.shape, ccx);
-      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
-      self.drawClip(c, ccx);
-      ctx.restore();
+      var c = clip.list.get(depth);
+      if (maskUntil && depth > maskUntil) { ctx.restore(); maskUntil = 0; }
+      if (c.clipDepth) {
+        // a mask: not drawn itself; the depths above it, up to clipDepth, show only inside it
+        if (maskUntil) ctx.restore();
+        var outline = new Path2D();
+        self.addOutline(c, ctx.getTransform().multiply(new DOMMatrix(c.m)), outline);
+        ctx.save();
+        self.applyClip(outline);
+        maskUntil = c.clipDepth;
+        return;
+      }
+      self.drawChild(c, cx);
+    });
+    if (maskUntil) ctx.restore();
+  };
+
+  // Clip to a device-space outline while keeping the current transform.
+  Player.prototype.applyClip = function (outline) {
+    var ctx = this.ctx, t = ctx.getTransform();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clip(outline);
+    ctx.setTransform(t);
+  };
+
+  Player.prototype.drawChild = function (c, cx) {
+    if (!c.visible) return;
+    var ctx = this.ctx, m = c.m, self = this;
+    var ccx = concatCx(c.cx, cx);
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (c.shape) this.drawShape(c.id, c.shape, ccx);
+    else if (c.morph) this.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+    else if (c.field) this.drawField(c, ccx);
+    else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(c.buttonState) >= 0) self.drawChild(part.clip, ccx);
+      });
+    }
+    this.drawClip(c, ccx);
+    ctx.restore();
+  };
+
+  // Everything a clip draws, as one device-space outline (for masks and buttons' hit areas).
+  Player.prototype.addOutline = function (c, matrix, out, state) {
+    var self = this;
+    if (c.shape) {
+      c.shape.forEach(function (p, i) {
+        out.addPath(self.path(c.id, i, p.d), p.m ? matrix.multiply(new DOMMatrix(p.m)) : matrix);
+      });
+    } else if (c.morph) {
+      c.morph.forEach(function (p, i) { out.addPath(new Path2D(self.morphD(c.id, i, p, c.ratio / 65535)), matrix); });
+    } else if (c.field) {
+      var b = self.scene.bounds[String(c.id)], r = new Path2D();
+      r.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      out.addPath(r, matrix);
+    } else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(state || c.buttonState) >= 0) {
+          self.addOutline(part.clip, matrix.multiply(new DOMMatrix(part.clip.m)), out);
+        }
+      });
+    }
+    c.list.forEach(function (k) {
+      if (k.visible && !k.clipDepth) self.addOutline(k, matrix.multiply(new DOMMatrix(k.m)), out);
     });
   };
 
@@ -744,17 +844,22 @@ var FlashPlayer = (function () {
 
   // A shape tween: both outlines have the same commands, so blend their numbers.
   var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.morphD = function (id, i, p, t) {
+    var k = "m" + id + ":" + i;
+    var ends = this.paths[k] || (this.paths[k] = {
+      parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+    });
+    var d = ends.parts[0];
+    for (var j = 0; j < ends.a.length; j++) {
+      var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+      d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+    }
+    return d;
+  };
+
   Player.prototype.drawMorph = function (id, morph, t, cx) {
     for (var i = 0; i < morph.length; i++) {
-      var p = morph[i], k = "m" + id + ":" + i;
-      var ends = this.paths[k] || (this.paths[k] = {
-        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
-      });
-      var d = ends.parts[0];
-      for (var j = 0; j < ends.a.length; j++) {
-        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
-        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
-      }
+      var p = morph[i], d = this.morphD(id, i, p, t);
       var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
       var mixRgb = function (v) {
         if (!v) return v;
@@ -771,7 +876,21 @@ var FlashPlayer = (function () {
 
   Player.prototype.drawPath = function (p, path, cx) {
     var ctx = this.ctx;
+    if (p.m) { ctx.save(); ctx.transform(p.m[0], p.m[1], p.m[2], p.m[3], p.m[4], p.m[5]); }
     {
+      if (p.bitmap !== undefined) {
+        var img = this.images[p.bitmap];
+        if (img && img.complete && img.naturalWidth) {
+          var pat = ctx.createPattern(img, "repeat");
+          pat.setTransform(new DOMMatrix(p.bm));
+          ctx.save();
+          ctx.globalAlpha = cx ? Math.max(0, Math.min(1, cx.mult[3] + cx.add[3] / 255)) : 1;
+          ctx.imageSmoothingEnabled = !p.pixelated;
+          ctx.fillStyle = pat;
+          ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+          ctx.restore();
+        }
+      }
       if (p.fill) {
         ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
         ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
@@ -795,6 +914,176 @@ var FlashPlayer = (function () {
         }
       }
     }
+    if (p.m) ctx.restore();
+  };
+
+  // A text field's variable: {owner clip, name}. "name", "/path:name" and "path.name" forms.
+  Player.prototype.fieldVar = function (c) {
+    var s = String(c.field.var), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+    var owner = at < 0 ? c.parent : this.resolve(c.parent, s.slice(0, at) || "/");
+    return owner ? { owner: owner, name: key(owner, at < 0 ? s : s.slice(at + 1)) } : null;
+  };
+
+  Player.prototype.drawField = function (c, cx) {
+    var f = c.field, ctx = this.ctx, b = f.bounds, value;
+    if (f.var) {
+      var v = this.fieldVar(c);
+      value = v ? v.owner.vars[v.name] : undefined;
+    } else {
+      value = c.vars[key(c, "text")];
+      if (value === undefined) value = f.text;
+    }
+    var text = value === undefined || value === null ? "" : String(value);
+    if (f.password) text = text.replace(/./g, "*");
+    var focused = this.focus === c;
+    if (f.html) text = text.replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    var w = b[2] - b[0], h = b[3] - b[1];
+    ctx.save();
+    if (f.border) {
+      ctx.fillStyle = colour("#ffffff", 1, cx); ctx.fillRect(b[0], b[1], w, h);
+      ctx.strokeStyle = colour("#000000", 1, cx); ctx.lineWidth = 1; ctx.strokeRect(b[0], b[1], w, h);
+    }
+    var clip = new Path2D(); clip.rect(b[0], b[1], w, h); ctx.clip(clip);
+    ctx.font = f.size + "px " + (this.fontFamily[f.font] || "sans-serif");
+    ctx.fillStyle = colour(f.color.slice(0, 3), f.color[3] / 255, cx);
+    ctx.textBaseline = "alphabetic";
+    var inner = w - 4 - f.margin[0] - f.margin[1], lines = [];
+    text.split(/\r\n|\r|\n/).forEach(function (para, i) {
+      if (!f.multiline && i > 0) { lines[lines.length - 1] += " " + para; return; }
+      if (!f.wrap) { lines.push(para); return; }
+      var line = "";
+      para.split(/(\s+)/).forEach(function (word) {
+        if (line && ctx.measureText(line + word).width > inner && word.trim()) { lines.push(line.replace(/\s+$/, "")); line = word.replace(/^\s+/, ""); }
+        else line += word;
+      });
+      lines.push(line);
+    });
+    var lineHeight = f.size * 1.15 + f.leading, y = b[1] + 2 + f.size * 0.9;
+    lines.forEach(function (line, i) {
+      var lw = ctx.measureText(line).width, x = b[0] + 2 + f.margin[0];
+      if (f.align === 1) x = b[2] - 2 - f.margin[1] - lw;
+      else if (f.align === 2) x = b[0] + 2 + f.margin[0] + (inner - lw) / 2;
+      ctx.fillText(line, x, y);
+      // a blinking caret after the text of a focused input field
+      if (focused && i === lines.length - 1 && Math.floor(performance.now() / 530) % 2 === 0) {
+        ctx.fillRect(x + lw + 1, y - f.size * 0.85, 1, f.size);
+      }
+      y += lineHeight;
+    });
+    ctx.restore();
+  };
+
+  /* input text fields */
+
+  Player.prototype.fieldAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var found = null, self = this;
+    (function search(clip, matrix) {
+      clip.list.forEach(function (c) {
+        if (!c.visible || c.removed || c.clipDepth) return;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.field && c.field.input) {
+          var area = new Path2D();
+          self.addOutline(c, m, area);
+          if (probe.isPointInPath(area, x, y)) found = c;
+        }
+        search(c, m);
+      });
+    })(this.root, new DOMMatrix());
+    return found;
+  };
+
+  // The variable a field shows: {owner, name}; a field with none keeps its own "text".
+  Player.prototype.fieldTarget = function (c) {
+    return c.field.var ? this.fieldVar(c) : { owner: c, name: key(c, "text") };
+  };
+
+  // Typing goes through a hidden textarea, so keyboards on phones and input methods work.
+  Player.prototype.focusField = function (c) {
+    this.focus = c || null;
+    var ta = this.textInput, self = this;
+    if (!c) { if (ta && document.activeElement === ta) ta.blur(); return; }
+    if (!ta) {
+      ta = this.textInput = document.createElement("textarea");
+      ta.setAttribute("aria-label", "Text field");
+      ta.setAttribute("autocomplete", "off");
+      ta.spellcheck = false;
+      ta.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;resize:none;";
+      document.body.appendChild(ta);
+      ta.addEventListener("input", function () {
+        var t = self.focus && self.fieldTarget(self.focus);
+        if (t) t.owner.vars[t.name] = ta.value.replace(/\r?\n/g, "\r");
+      });
+      ta.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !(self.focus && self.focus.field.multiline)) e.preventDefault();
+      });
+      ta.addEventListener("blur", function () { self.focus = null; });
+    }
+    var t = this.fieldTarget(c), v = t ? t.owner.vars[t.name] : "";
+    ta.value = v === undefined || v === null ? "" : String(v).replace(/\r/g, "\n");
+    ta.maxLength = c.field.maxLength || 524288;
+    var r = this.canvas.getBoundingClientRect();
+    ta.style.left = r.left + "px"; ta.style.top = r.top + "px";
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+
+  /* buttons */
+
+  // The topmost button whose hit area is under (x, y), in stage coordinates.
+  Player.prototype.buttonAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var self = this;
+    function search(clip, matrix) {
+      var depths = Array.from(clip.list.keys()).sort(function (a, b) { return b - a; });
+      for (var i = 0; i < depths.length; i++) {
+        var c = clip.list.get(depths[i]);
+        if (!c.visible || c.removed || c.clipDepth) continue;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.parts) {
+          var area = new Path2D();
+          self.addOutline(c, m, area, "hit");
+          if (probe.isPointInPath(area, x, y)) return c;
+        } else {
+          var found = search(c, m);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    return search(this.root, new DOMMatrix());
+  };
+
+  Player.prototype.fireButton = function (b, event) {
+    if (!event || !b.button.events[event]) return;
+    var fns = this.buttonFns[b.id] || (this.buttonFns[b.id] = this.compileEvents(b.button.events));
+    // a button's handlers run in the timeline that holds the button
+    this.run(b.parent, fns[event]);
+  };
+
+  Player.prototype.pointer = function (type) {
+    var hit = this.buttonAt(this.mouse.x, this.mouse.y), was = this.hover, pressed = this.pressed;
+    if (was && was.removed) was = this.hover = null;
+    if (pressed && pressed.removed) pressed = this.pressed = null;
+    if (hit !== was) {
+      if (was) { was.buttonState = "up"; this.fireButton(was, pressed === was ? "dragOut" : pressed ? null : "rollOut"); }
+      if (hit) {
+        hit.buttonState = pressed === hit ? "down" : pressed ? "up" : "over";
+        this.fireButton(hit, pressed === hit ? "dragOver" : pressed ? null : "rollOver");
+      }
+      this.hover = hit;
+    }
+    if (type === "down" && !hit) this.focusField(this.fieldAt(this.mouse.x, this.mouse.y));
+    var overField = !hit && this.fieldAt(this.mouse.x, this.mouse.y);
+    if (type === "down" && hit) { this.pressed = hit; hit.buttonState = "down"; this.fireButton(hit, "press"); }
+    if (type === "up" && pressed) {
+      this.pressed = null;
+      if (hit === pressed) { pressed.buttonState = "over"; this.fireButton(pressed, "release"); }
+      else { pressed.buttonState = "up"; this.fireButton(pressed, "releaseOutside"); }
+    }
+    this.canvas.style.cursor = hit ? "pointer" : overField ? "text" : "";
+    this.flush();
   };
 
   // Drawing API: strokes are drawn as they go, fills close on endFill.
@@ -881,7 +1170,12 @@ var FlashPlayer = (function () {
       mbord: function (s) { return String(s).charCodeAt(0); },
       mblength: function (s) { return String(s).length; },
       mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
-      getURL: function (url, win) { window.open(url, win || "_self"); },
+      // Links to the web open in a new tab; relative ones (files next to the old SWF) are gone.
+      getURL: function (url) {
+        var u = String(url);
+        if (/^https?:\/\//i.test(u)) window.open(u, "_blank", "noopener");
+        else console.warn("getURL(" + u + "): not available in this conversion");
+      },
       fscommand: function () {},
       play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
       gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
@@ -947,14 +1241,18 @@ var FlashPlayer = (function () {
       pos(e);
       if (player.drag) player.updateDrag();
       player.root.dispatch("mouseMove"); player.flush();
+      player.pointer("move");
     });
     canvas.addEventListener("mousedown", function (e) {
+      e.preventDefault(); // keep focus where the player puts it (a text field), and no text selection
       pos(e); player.mouse.down = true;
       player.root.dispatch("mouseDown"); player.flush();
+      player.pointer("down");
     });
     window.addEventListener("mouseup", function (e) {
       pos(e); player.mouse.down = false;
       player.root.dispatch("mouseUp"); player.flush();
+      player.pointer("up");
     });
     window.addEventListener("keydown", function (e) {
       player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
@@ -1002,7 +1300,7 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"shapes2","version":6,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M199.5 60.25 Q199.0 68.4 208.15 66.9 217.3 65.35 222.45 70.5 227.6 75.6 235.65 66.45 242.1 59.1 224.4 87.45 284.15 54.55 253.45 76.05 242.8 83.5 234.15 89.9 239.15 88.75 236.05 91.5 229.9 96.95 237.5 102.35 245.05 107.75 245.05 115.0 245.05 122.25 257.2 121.5 267.0 120.85 234.45 128.35 299.95 147.35 263.05 140.85 L239.55 137.0 Q243.9 139.7 239.8 139.5 231.6 139.0 233.15 148.15 234.65 157.3 229.55 162.45 224.4 167.6 233.55 175.65 240.9 182.1 212.55 164.4 245.45 224.15 223.95 193.45 L210.15 174.15 Q211.25 179.15 208.5 176.05 203.05 169.9 197.65 177.5 192.25 185.05 185.0 185.05 177.75 185.05 178.55 197.2 179.15 207.0 171.65 174.4 152.65 239.95 159.15 203.05 L163.05 179.55 Q160.3 183.9 160.55 179.8 161.0 171.6 151.85 173.15 142.7 174.65 137.55 169.55 132.4 164.4 124.4 173.55 117.9 180.9 135.65 152.55 75.85 185.45 106.55 163.95 L125.9 150.15 Q120.85 151.25 123.95 148.5 130.1 143.05 122.55 137.65 114.95 132.25 114.95 125.0 114.95 117.75 102.8 118.55 93.0 119.15 125.6 111.65 60.05 92.65 97.0 99.15 L120.45 103.05 Q116.1 100.3 120.25 100.55 128.4 101.0 126.9 91.85 125.35 82.7 130.5 77.55 135.6 72.4 126.45 64.4 119.1 57.9 147.45 75.6 114.55 15.85 136.05 46.55 143.5 57.2 149.9 65.9 148.75 60.85 151.5 63.95 156.95 70.1 162.35 62.55 167.75 54.95 175.0 54.95 182.25 54.95 181.5 42.8 180.85 33.0 188.35 65.6 207.35 0.05 200.85 37.0 198.6 49.8 197.0 60.45 199.7 56.1 199.5 60.25 M191.3 69.65 Q189.9 70.65 188.2 70.6 186.5 70.55 185.2 69.45 183.85 68.35 183.5 66.7 L181.45 58.05 Q178.85 59.9 175.0 59.95 170.15 60.2 166.45 65.45 162.15 71.4 157.6 71.65 154.55 72.25 151.65 70.6 L149.55 69.1 150.55 70.85 151.8 73.2 Q152.65 74.7 152.4 76.4 152.1 78.05 150.85 79.25 149.6 80.4 147.95 80.6 146.25 80.75 144.8 79.85 L137.25 75.2 Q136.7 78.35 134.0 81.1 130.75 84.7 131.8 91.05 133.0 98.3 129.95 101.65 128.3 104.25 125.0 105.15 L122.45 105.55 124.4 106.1 127.0 106.85 Q128.6 107.35 129.65 108.75 130.65 110.1 130.6 111.8 130.55 113.5 129.45 114.8 128.35 116.15 126.7 116.55 L118.05 118.55 Q119.9 121.15 119.95 125.0 120.2 129.85 125.45 133.6 131.4 137.85 131.65 142.45 132.25 145.45 130.55 148.4 L129.1 150.45 130.85 149.5 133.25 148.2 Q134.75 147.35 136.4 147.6 138.05 147.85 139.25 149.15 140.45 150.35 140.6 152.05 140.8 153.75 139.9 155.2 L135.2 162.75 Q138.35 163.3 141.1 166.0 144.7 169.25 151.05 168.2 158.3 167.0 161.65 170.05 164.25 171.7 165.15 175.05 L165.55 177.55 166.1 175.6 166.85 173.0 Q167.35 171.35 168.75 170.35 170.1 169.35 171.8 169.4 173.5 169.45 174.8 170.55 176.15 171.6 176.55 173.3 L178.55 181.95 Q181.15 180.1 185.0 180.05 189.85 179.8 193.6 174.6 197.85 168.6 202.45 168.4 205.45 167.75 208.4 169.45 L210.45 170.95 209.5 169.15 208.2 166.8 Q207.35 165.25 207.6 163.6 207.85 161.95 209.15 160.75 210.35 159.55 212.05 159.4 213.75 159.2 215.2 160.15 L222.75 164.85 Q223.3 161.65 226.0 158.95 229.25 155.3 228.2 149.0 227.0 141.7 230.05 138.35 231.7 135.75 235.05 134.9 L237.6 134.5 235.6 133.9 233.05 133.15 Q231.4 132.65 230.4 131.3 229.35 129.9 229.45 128.2 229.45 126.5 230.55 125.2 231.65 123.85 233.3 123.5 L241.95 121.45 Q240.1 118.85 240.05 115.0 239.8 110.15 234.6 106.45 228.6 102.15 228.4 97.6 227.75 94.55 229.45 91.65 230.05 90.55 231.0 89.5 L229.15 90.5 226.8 91.8 Q225.3 92.65 223.65 92.4 221.95 92.1 220.8 90.85 219.6 89.6 219.45 87.95 219.25 86.25 220.15 84.8 L224.85 77.25 Q221.65 76.7 218.95 74.0 215.3 70.75 209.0 71.8 201.7 73.0 198.35 69.95 195.75 68.3 194.9 65.0 194.55 63.8 194.5 62.45 L193.9 64.4 193.15 67.0 Q192.65 68.6 191.3 69.65","fill":"#8c0325","fillAlpha":1.0,"evenodd":true}],"2":[{"d":"M28.15 -53.1 Q37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1","fill":"#8c0325","fillAlpha":1.0,"evenodd":true},{"d":"M27.75 -27.75 Q16.25 -39.25 0.0 -39.25 -16.25 -39.25 -27.75 -27.75 -39.25 -16.25 -39.25 0.0 -39.25 16.25 -27.75 27.75 -16.25 39.25 0.0 39.25 16.25 39.25 27.75 27.75 39.25 16.25 39.25 0.0 39.25 -16.25 27.75 -27.75 M28.5 -28.45 Q40.25 -16.7 40.25 0.0 40.25 16.7 28.5 28.5 16.7 40.25 0.0 40.25 -16.7 40.25 -28.45 28.5 -40.25 16.7 -40.25 0.0 -40.25 -16.7 -28.45 -28.45 -16.7 -40.25 0.0 -40.25 16.7 -40.25 28.5 -28.45","fill":"#333333","fillAlpha":1.0,"evenodd":true},{"d":"M27.75 -27.75 Q39.25 -16.25 39.25 0.0 39.25 16.25 27.75 27.75 16.25 39.25 0.0 39.25 -16.25 39.25 -27.75 27.75 -39.25 16.25 -39.25 0.0 -39.25 -16.25 -27.75 -27.75 -16.25 -39.25 0.0 -39.25 16.25 -39.25 27.75 -27.75","fill":"#000000","fillAlpha":1.0,"evenodd":true},{"d":"M29.2 -29.15 Q41.25 -17.1 41.25 0.0 41.25 17.1 29.2 29.2 17.1 41.25 0.0 41.25 -17.1 41.25 -29.15 29.2 -41.25 17.1 -41.25 0.0 -41.25 -17.1 -29.15 -29.15 -17.1 -41.25 0.0 -41.25 17.1 -41.25 29.2 -29.15 M28.5 -28.45 Q16.7 -40.25 0.0 -40.25 -16.7 -40.25 -28.45 -28.45 -40.25 -16.7 -40.25 0.0 -40.25 16.7 -28.45 28.5 -16.7 40.25 0.0 40.25 16.7 40.25 28.5 28.5 40.25 16.7 40.25 0.0 40.25 -16.7 28.5 -28.45","fill":"#666666","fillAlpha":1.0,"evenodd":true},{"d":"M29.9 -29.85 Q42.25 -17.5 42.25 0.0 42.25 17.5 29.9 29.9 17.5 42.25 0.0 42.25 -17.5 42.25 -29.85 29.9 -42.25 17.5 -42.25 0.0 -42.25 -17.5 -29.85 -29.85 -17.5 -42.25 0.0 -42.25 17.5 -42.25 29.9 -29.85 M29.2 -29.15 Q17.1 -41.25 0.0 -41.25 -17.1 -41.25 -29.15 -29.15 -41.25 -17.1 -41.25 0.0 -41.25 17.1 -29.15 29.2 -17.1 41.25 0.0 41.25 17.1 41.25 29.2 29.2 41.25 17.1 41.25 0.0 41.25 -17.1 29.2 -29.15","fill":"#999999","fillAlpha":1.0,"evenodd":true},{"d":"M30.6 -30.55 Q43.25 -17.9 43.25 0.0 43.25 17.9 30.6 30.6 17.9 43.25 0.0 43.25 -17.9 43.25 -30.55 30.6 -43.25 17.9 -43.25 0.0 -43.25 -17.9 -30.55 -30.55 -17.9 -43.25 0.0 -43.25 17.9 -43.25 30.6 -30.55 M29.9 -29.85 Q17.5 -42.25 0.0 -42.25 -17.5 -42.25 -29.85 -29.85 -42.25 -17.5 -42.25 0.0 -42.25 17.5 -29.85 29.9 -17.5 42.25 0.0 42.25 17.5 42.25 29.9 29.9 42.25 17.5 42.25 0.0 42.25 -17.5 29.9 -29.85","fill":"#cccccc","fillAlpha":1.0,"evenodd":true},{"d":"M27.05 -27.05 Q38.25 -15.85 38.25 0.0 38.25 15.85 27.05 27.05 15.85 38.25 0.0 38.25 -15.85 38.25 -27.05 27.05 -38.25 15.85 -38.25 0.0 -38.25 -15.85 -27.05 -27.05 -15.85 -38.25 0.0 -38.25 15.85 -38.25 27.05 -27.05","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true},{"d":"M28.15 -53.1 Q37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 M27.05 -27.05 Q15.85 -38.25 0.0 -38.25 -15.85 -38.25 -27.05 -27.05 -38.25 -15.85 -38.25 0.0 -38.25 15.85 -27.05 27.05 -15.85 38.25 0.0 38.25 15.85 38.25 27.05 27.05 38.25 15.85 38.25 0.0 38.25 -15.85 27.05 -27.05","fill":"url(#gradient1)","fillAlpha":1.0,"evenodd":true},{"d":"M28.15 -53.1 Q37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 Z","stroke":"#dc9203","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}],"3":[{"d":"M27.05 -27.05 Q38.25 -15.85 38.25 0.0 38.25 15.85 27.05 27.05 15.85 38.25 0.0 38.25 -15.85 38.25 -27.05 27.05 -38.25 15.85 -38.25 0.0 -38.25 -15.85 -27.05 -27.05 -15.85 -38.25 0.0 -38.25 15.85 -38.25 27.05 -27.05","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true},{"d":"M20.85 -83.0 Q18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0","fill":"#8c0325","fillAlpha":0.4,"evenodd":true},{"d":"M29.9 -29.85 Q42.25 -17.5 42.25 0.0 42.25 17.5 29.9 29.9 17.5 42.25 0.0 42.25 -17.5 42.25 -29.85 29.9 -42.25 17.5 -42.25 0.0 -42.25 -17.5 -29.85 -29.85 -17.5 -42.25 0.0 -42.25 17.5 -42.25 29.9 -29.85 M29.2 -29.15 Q17.1 -41.25 0.0 -41.25 -17.1 -41.25 -29.15 -29.15 -41.25 -17.1 -41.25 0.0 -41.25 17.1 -29.15 29.2 -17.1 41.25 0.0 41.25 17.1 41.25 29.2 29.2 41.25 17.1 41.25 0.0 41.25 -17.1 29.2 -29.15","fill":"#999999","fillAlpha":1.0,"evenodd":true},{"d":"M28.5 -28.45 Q16.7 -40.25 0.0 -40.25 -16.7 -40.25 -28.45 -28.45 -40.25 -16.7 -40.25 0.0 -40.25 16.7 -28.45 28.5 -16.7 40.25 0.0 40.25 16.7 40.25 28.5 28.5 40.25 16.7 40.25 0.0 40.25 -16.7 28.5 -28.45 M29.2 -29.15 Q41.25 -17.1 41.25 0.0 41.25 17.1 29.2 29.2 17.1 41.25 0.0 41.25 -17.1 41.25 -29.15 29.2 -41.25 17.1 -41.25 0.0 -41.25 -17.1 -29.15 -29.15 -17.1 -41.25 0.0 -41.25 17.1 -41.25 29.2 -29.15","fill":"#666666","fillAlpha":1.0,"evenodd":true},{"d":"M30.6 -30.55 Q43.25 -17.9 43.25 0.0 43.25 17.9 30.6 30.6 17.9 43.25 0.0 43.25 -17.9 43.25 -30.55 30.6 -43.25 17.9 -43.25 0.0 -43.25 -17.9 -30.55 -30.55 -17.9 -43.25 0.0 -43.25 17.9 -43.25 30.6 -30.55 M29.9 -29.85 Q17.5 -42.25 0.0 -42.25 -17.5 -42.25 -29.85 -29.85 -42.25 -17.5 -42.25 0.0 -42.25 17.5 -29.85 29.9 -17.5 42.25 0.0 42.25 17.5 42.25 29.9 29.9 42.25 17.5 42.25 0.0 42.25 -17.5 29.9 -29.85","fill":"#cccccc","fillAlpha":1.0,"evenodd":true},{"d":"M28.5 -28.45 Q40.25 -16.7 40.25 0.0 40.25 16.7 28.5 28.5 16.7 40.25 0.0 40.25 -16.7 40.25 -28.45 28.5 -40.25 16.7 -40.25 0.0 -40.25 -16.7 -28.45 -28.45 -16.7 -40.25 0.0 -40.25 16.7 -40.25 28.5 -28.45 M27.75 -27.75 Q16.25 -39.25 0.0 -39.25 -16.25 -39.25 -27.75 -27.75 -39.25 -16.25 -39.25 0.0 -39.25 16.25 -27.75 27.75 -16.25 39.25 0.0 39.25 16.25 39.25 27.75 27.75 39.25 16.25 39.25 0.0 39.25 -16.25 27.75 -27.75","fill":"#333333","fillAlpha":1.0,"evenodd":true},{"d":"M27.75 -27.75 Q39.25 -16.25 39.25 0.0 39.25 16.25 27.75 27.75 16.25 39.25 0.0 39.25 -16.25 39.25 -27.75 27.75 -39.25 16.25 -39.25 0.0 -39.25 -16.25 -27.75 -27.75 -16.25 -39.25 0.0 -39.25 16.25 -39.25 27.75 -27.75","fill":"#000000","fillAlpha":1.0,"evenodd":true},{"d":"M27.05 -27.05 Q38.25 -15.85 38.25 0.0 38.25 15.85 27.05 27.05 15.85 38.25 0.0 38.25 -15.85 38.25 -27.05 27.05 -38.25 15.85 -38.25 0.0 -38.25 -15.85 -27.05 -27.05 -15.85 -38.25 0.0 -38.25 15.85 -38.25 27.05 -27.05","fill":"url(#gradient1)","fillAlpha":1.0,"evenodd":true},{"d":"M19.5 -59.75 Q19.0 -51.6 28.15 -53.1 37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 M27.05 -27.05 Q15.85 -38.25 0.0 -38.25 -15.85 -38.25 -27.05 -27.05 -38.25 -15.85 -38.25 0.0 -38.25 15.85 -27.05 27.05 -15.85 38.25 0.0 38.25 15.85 38.25 27.05 27.05 38.25 15.85 38.25 0.0 38.25 -15.85 27.05 -27.05","fill":"url(#gradient2)","fillAlpha":1.0,"evenodd":true},{"d":"M20.85 -83.0 Q18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 Z","stroke":"#dc9203","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}]},"morphs":{},"bounds":{"1":[83.7,23.7,276.35,216.35],"2":[-96.8,-96.8,96.85,96.85],"3":[-96.8,-96.8,96.85,96.85]},"sprites":{},"labels":{},"root":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":6,"id":2,"m":[1,0,0,1,180.0,120.0]},{"op":"place","depth":12,"id":3,"m":[0.3772583,0,0,0.3772583,180.0,120.0],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]}},{"op":"place","depth":18,"id":3,"m":[0.3772583,0,0,0.3772583,180.0,120.0],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]}},{"op":"place","depth":24,"id":3,"m":[0.3772583,0,0,0.3772583,180.0,120.0],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]}}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]],"warnings":[]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"shapes2","version":6,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M199.5 60.25 Q199.0 68.4 208.15 66.9 217.3 65.35 222.45 70.5 227.6 75.6 235.65 66.45 242.1 59.1 224.4 87.45 284.15 54.55 253.45 76.05 242.8 83.5 234.15 89.9 239.15 88.75 236.05 91.5 229.9 96.95 237.5 102.35 245.05 107.75 245.05 115.0 245.05 122.25 257.2 121.5 267.0 120.85 234.45 128.35 299.95 147.35 263.05 140.85 L239.55 137.0 Q243.9 139.7 239.8 139.5 231.6 139.0 233.15 148.15 234.65 157.3 229.55 162.45 224.4 167.6 233.55 175.65 240.9 182.1 212.55 164.4 245.45 224.15 223.95 193.45 L210.15 174.15 Q211.25 179.15 208.5 176.05 203.05 169.9 197.65 177.5 192.25 185.05 185.0 185.05 177.75 185.05 178.55 197.2 179.15 207.0 171.65 174.4 152.65 239.95 159.15 203.05 L163.05 179.55 Q160.3 183.9 160.55 179.8 161.0 171.6 151.85 173.15 142.7 174.65 137.55 169.55 132.4 164.4 124.4 173.55 117.9 180.9 135.65 152.55 75.85 185.45 106.55 163.95 L125.9 150.15 Q120.85 151.25 123.95 148.5 130.1 143.05 122.55 137.65 114.95 132.25 114.95 125.0 114.95 117.75 102.8 118.55 93.0 119.15 125.6 111.65 60.05 92.65 97.0 99.15 L120.45 103.05 Q116.1 100.3 120.25 100.55 128.4 101.0 126.9 91.85 125.35 82.7 130.5 77.55 135.6 72.4 126.45 64.4 119.1 57.9 147.45 75.6 114.55 15.85 136.05 46.55 143.5 57.2 149.9 65.9 148.75 60.85 151.5 63.95 156.95 70.1 162.35 62.55 167.75 54.95 175.0 54.95 182.25 54.95 181.5 42.8 180.85 33.0 188.35 65.6 207.35 0.05 200.85 37.0 198.6 49.8 197.0 60.45 199.7 56.1 199.5 60.25 M191.3 69.65 Q189.9 70.65 188.2 70.6 186.5 70.55 185.2 69.45 183.85 68.35 183.5 66.7 L181.45 58.05 Q178.85 59.9 175.0 59.95 170.15 60.2 166.45 65.45 162.15 71.4 157.6 71.65 154.55 72.25 151.65 70.6 L149.55 69.1 150.55 70.85 151.8 73.2 Q152.65 74.7 152.4 76.4 152.1 78.05 150.85 79.25 149.6 80.4 147.95 80.6 146.25 80.75 144.8 79.85 L137.25 75.2 Q136.7 78.35 134.0 81.1 130.75 84.7 131.8 91.05 133.0 98.3 129.95 101.65 128.3 104.25 125.0 105.15 L122.45 105.55 124.4 106.1 127.0 106.85 Q128.6 107.35 129.65 108.75 130.65 110.1 130.6 111.8 130.55 113.5 129.45 114.8 128.35 116.15 126.7 116.55 L118.05 118.55 Q119.9 121.15 119.95 125.0 120.2 129.85 125.45 133.6 131.4 137.85 131.65 142.45 132.25 145.45 130.55 148.4 L129.1 150.45 130.85 149.5 133.25 148.2 Q134.75 147.35 136.4 147.6 138.05 147.85 139.25 149.15 140.45 150.35 140.6 152.05 140.8 153.75 139.9 155.2 L135.2 162.75 Q138.35 163.3 141.1 166.0 144.7 169.25 151.05 168.2 158.3 167.0 161.65 170.05 164.25 171.7 165.15 175.05 L165.55 177.55 166.1 175.6 166.85 173.0 Q167.35 171.35 168.75 170.35 170.1 169.35 171.8 169.4 173.5 169.45 174.8 170.55 176.15 171.6 176.55 173.3 L178.55 181.95 Q181.15 180.1 185.0 180.05 189.85 179.8 193.6 174.6 197.85 168.6 202.45 168.4 205.45 167.75 208.4 169.45 L210.45 170.95 209.5 169.15 208.2 166.8 Q207.35 165.25 207.6 163.6 207.85 161.95 209.15 160.75 210.35 159.55 212.05 159.4 213.75 159.2 215.2 160.15 L222.75 164.85 Q223.3 161.65 226.0 158.95 229.25 155.3 228.2 149.0 227.0 141.7 230.05 138.35 231.7 135.75 235.05 134.9 L237.6 134.5 235.6 133.9 233.05 133.15 Q231.4 132.65 230.4 131.3 229.35 129.9 229.45 128.2 229.45 126.5 230.55 125.2 231.65 123.85 233.3 123.5 L241.95 121.45 Q240.1 118.85 240.05 115.0 239.8 110.15 234.6 106.45 228.6 102.15 228.4 97.6 227.75 94.55 229.45 91.65 230.05 90.55 231.0 89.5 L229.15 90.5 226.8 91.8 Q225.3 92.65 223.65 92.4 221.95 92.1 220.8 90.85 219.6 89.6 219.45 87.95 219.25 86.25 220.15 84.8 L224.85 77.25 Q221.65 76.7 218.95 74.0 215.3 70.75 209.0 71.8 201.7 73.0 198.35 69.95 195.75 68.3 194.9 65.0 194.55 63.8 194.5 62.45 L193.9 64.4 193.15 67.0 Q192.65 68.6 191.3 69.65","fill":"#8c0325","fillAlpha":1.0,"evenodd":true}],"2":[{"d":"M28.15 -53.1 Q37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1","fill":"#8c0325","fillAlpha":1.0,"evenodd":true},{"d":"M27.75 -27.75 Q16.25 -39.25 0.0 -39.25 -16.25 -39.25 -27.75 -27.75 -39.25 -16.25 -39.25 0.0 -39.25 16.25 -27.75 27.75 -16.25 39.25 0.0 39.25 16.25 39.25 27.75 27.75 39.25 16.25 39.25 0.0 39.25 -16.25 27.75 -27.75 M28.5 -28.45 Q40.25 -16.7 40.25 0.0 40.25 16.7 28.5 28.5 16.7 40.25 0.0 40.25 -16.7 40.25 -28.45 28.5 -40.25 16.7 -40.25 0.0 -40.25 -16.7 -28.45 -28.45 -16.7 -40.25 0.0 -40.25 16.7 -40.25 28.5 -28.45","fill":"#333333","fillAlpha":1.0,"evenodd":true},{"d":"M27.75 -27.75 Q39.25 -16.25 39.25 0.0 39.25 16.25 27.75 27.75 16.25 39.25 0.0 39.25 -16.25 39.25 -27.75 27.75 -39.25 16.25 -39.25 0.0 -39.25 -16.25 -27.75 -27.75 -16.25 -39.25 0.0 -39.25 16.25 -39.25 27.75 -27.75","fill":"#000000","fillAlpha":1.0,"evenodd":true},{"d":"M29.2 -29.15 Q41.25 -17.1 41.25 0.0 41.25 17.1 29.2 29.2 17.1 41.25 0.0 41.25 -17.1 41.25 -29.15 29.2 -41.25 17.1 -41.25 0.0 -41.25 -17.1 -29.15 -29.15 -17.1 -41.25 0.0 -41.25 17.1 -41.25 29.2 -29.15 M28.5 -28.45 Q16.7 -40.25 0.0 -40.25 -16.7 -40.25 -28.45 -28.45 -40.25 -16.7 -40.25 0.0 -40.25 16.7 -28.45 28.5 -16.7 40.25 0.0 40.25 16.7 40.25 28.5 28.5 40.25 16.7 40.25 0.0 40.25 -16.7 28.5 -28.45","fill":"#666666","fillAlpha":1.0,"evenodd":true},{"d":"M29.9 -29.85 Q42.25 -17.5 42.25 0.0 42.25 17.5 29.9 29.9 17.5 42.25 0.0 42.25 -17.5 42.25 -29.85 29.9 -42.25 17.5 -42.25 0.0 -42.25 -17.5 -29.85 -29.85 -17.5 -42.25 0.0 -42.25 17.5 -42.25 29.9 -29.85 M29.2 -29.15 Q17.1 -41.25 0.0 -41.25 -17.1 -41.25 -29.15 -29.15 -41.25 -17.1 -41.25 0.0 -41.25 17.1 -29.15 29.2 -17.1 41.25 0.0 41.25 17.1 41.25 29.2 29.2 41.25 17.1 41.25 0.0 41.25 -17.1 29.2 -29.15","fill":"#999999","fillAlpha":1.0,"evenodd":true},{"d":"M30.6 -30.55 Q43.25 -17.9 43.25 0.0 43.25 17.9 30.6 30.6 17.9 43.25 0.0 43.25 -17.9 43.25 -30.55 30.6 -43.25 17.9 -43.25 0.0 -43.25 -17.9 -30.55 -30.55 -17.9 -43.25 0.0 -43.25 17.9 -43.25 30.6 -30.55 M29.9 -29.85 Q17.5 -42.25 0.0 -42.25 -17.5 -42.25 -29.85 -29.85 -42.25 -17.5 -42.25 0.0 -42.25 17.5 -29.85 29.9 -17.5 42.25 0.0 42.25 17.5 42.25 29.9 29.9 42.25 17.5 42.25 0.0 42.25 -17.5 29.9 -29.85","fill":"#cccccc","fillAlpha":1.0,"evenodd":true},{"d":"M27.05 -27.05 Q38.25 -15.85 38.25 0.0 38.25 15.85 27.05 27.05 15.85 38.25 0.0 38.25 -15.85 38.25 -27.05 27.05 -38.25 15.85 -38.25 0.0 -38.25 -15.85 -27.05 -27.05 -15.85 -38.25 0.0 -38.25 15.85 -38.25 27.05 -27.05","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true},{"d":"M28.15 -53.1 Q37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 M27.05 -27.05 Q15.85 -38.25 0.0 -38.25 -15.85 -38.25 -27.05 -27.05 -38.25 -15.85 -38.25 0.0 -38.25 15.85 -27.05 27.05 -15.85 38.25 0.0 38.25 15.85 38.25 27.05 27.05 38.25 15.85 38.25 0.0 38.25 -15.85 27.05 -27.05","fill":"url(#gradient1)","fillAlpha":1.0,"evenodd":true},{"d":"M28.15 -53.1 Q37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 Z","stroke":"#dc9203","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}],"3":[{"d":"M27.05 -27.05 Q38.25 -15.85 38.25 0.0 38.25 15.85 27.05 27.05 15.85 38.25 0.0 38.25 -15.85 38.25 -27.05 27.05 -38.25 15.85 -38.25 0.0 -38.25 -15.85 -27.05 -27.05 -15.85 -38.25 0.0 -38.25 15.85 -38.25 27.05 -27.05","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true},{"d":"M20.85 -83.0 Q18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0","fill":"#8c0325","fillAlpha":0.4,"evenodd":true},{"d":"M29.9 -29.85 Q42.25 -17.5 42.25 0.0 42.25 17.5 29.9 29.9 17.5 42.25 0.0 42.25 -17.5 42.25 -29.85 29.9 -42.25 17.5 -42.25 0.0 -42.25 -17.5 -29.85 -29.85 -17.5 -42.25 0.0 -42.25 17.5 -42.25 29.9 -29.85 M29.2 -29.15 Q17.1 -41.25 0.0 -41.25 -17.1 -41.25 -29.15 -29.15 -41.25 -17.1 -41.25 0.0 -41.25 17.1 -29.15 29.2 -17.1 41.25 0.0 41.25 17.1 41.25 29.2 29.2 41.25 17.1 41.25 0.0 41.25 -17.1 29.2 -29.15","fill":"#999999","fillAlpha":1.0,"evenodd":true},{"d":"M28.5 -28.45 Q16.7 -40.25 0.0 -40.25 -16.7 -40.25 -28.45 -28.45 -40.25 -16.7 -40.25 0.0 -40.25 16.7 -28.45 28.5 -16.7 40.25 0.0 40.25 16.7 40.25 28.5 28.5 40.25 16.7 40.25 0.0 40.25 -16.7 28.5 -28.45 M29.2 -29.15 Q41.25 -17.1 41.25 0.0 41.25 17.1 29.2 29.2 17.1 41.25 0.0 41.25 -17.1 41.25 -29.15 29.2 -41.25 17.1 -41.25 0.0 -41.25 -17.1 -29.15 -29.15 -17.1 -41.25 0.0 -41.25 17.1 -41.25 29.2 -29.15","fill":"#666666","fillAlpha":1.0,"evenodd":true},{"d":"M30.6 -30.55 Q43.25 -17.9 43.25 0.0 43.25 17.9 30.6 30.6 17.9 43.25 0.0 43.25 -17.9 43.25 -30.55 30.6 -43.25 17.9 -43.25 0.0 -43.25 -17.9 -30.55 -30.55 -17.9 -43.25 0.0 -43.25 17.9 -43.25 30.6 -30.55 M29.9 -29.85 Q17.5 -42.25 0.0 -42.25 -17.5 -42.25 -29.85 -29.85 -42.25 -17.5 -42.25 0.0 -42.25 17.5 -29.85 29.9 -17.5 42.25 0.0 42.25 17.5 42.25 29.9 29.9 42.25 17.5 42.25 0.0 42.25 -17.5 29.9 -29.85","fill":"#cccccc","fillAlpha":1.0,"evenodd":true},{"d":"M28.5 -28.45 Q40.25 -16.7 40.25 0.0 40.25 16.7 28.5 28.5 16.7 40.25 0.0 40.25 -16.7 40.25 -28.45 28.5 -40.25 16.7 -40.25 0.0 -40.25 -16.7 -28.45 -28.45 -16.7 -40.25 0.0 -40.25 16.7 -40.25 28.5 -28.45 M27.75 -27.75 Q16.25 -39.25 0.0 -39.25 -16.25 -39.25 -27.75 -27.75 -39.25 -16.25 -39.25 0.0 -39.25 16.25 -27.75 27.75 -16.25 39.25 0.0 39.25 16.25 39.25 27.75 27.75 39.25 16.25 39.25 0.0 39.25 -16.25 27.75 -27.75","fill":"#333333","fillAlpha":1.0,"evenodd":true},{"d":"M27.75 -27.75 Q39.25 -16.25 39.25 0.0 39.25 16.25 27.75 27.75 16.25 39.25 0.0 39.25 -16.25 39.25 -27.75 27.75 -39.25 16.25 -39.25 0.0 -39.25 -16.25 -27.75 -27.75 -16.25 -39.25 0.0 -39.25 16.25 -39.25 27.75 -27.75","fill":"#000000","fillAlpha":1.0,"evenodd":true},{"d":"M27.05 -27.05 Q38.25 -15.85 38.25 0.0 38.25 15.85 27.05 27.05 15.85 38.25 0.0 38.25 -15.85 38.25 -27.05 27.05 -38.25 15.85 -38.25 0.0 -38.25 -15.85 -27.05 -27.05 -15.85 -38.25 0.0 -38.25 15.85 -38.25 27.05 -27.05","fill":"url(#gradient1)","fillAlpha":1.0,"evenodd":true},{"d":"M19.5 -59.75 Q19.0 -51.6 28.15 -53.1 37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 M27.05 -27.05 Q15.85 -38.25 0.0 -38.25 -15.85 -38.25 -27.05 -27.05 -38.25 -15.85 -38.25 0.0 -38.25 15.85 -27.05 27.05 -15.85 38.25 0.0 38.25 15.85 38.25 27.05 27.05 38.25 15.85 38.25 0.0 38.25 -15.85 27.05 -27.05","fill":"url(#gradient2)","fillAlpha":1.0,"evenodd":true},{"d":"M20.85 -83.0 Q18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 Z","stroke":"#dc9203","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}]},"morphs":{},"bounds":{"1":[83.7,23.7,276.35,216.35],"2":[-96.8,-96.8,96.85,96.85],"3":[-96.8,-96.8,96.85,96.85]},"sprites":{},"labels":{},"root":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":6,"id":2,"m":[1,0,0,1,180.0,120.0]},{"op":"place","depth":12,"id":3,"m":[0.3772583,0,0,0.3772583,180.0,120.0],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]}},{"op":"place","depth":18,"id":3,"m":[0.3772583,0,0,0.3772583,180.0,120.0],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]}},{"op":"place","depth":24,"id":3,"m":[0.3772583,0,0,0.3772583,180.0,120.0],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]}}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]],"bitmaps":{},"texts":{},"buttons":{},"fonts":{},"warnings":[]});
 </script>
 </body>
 </html>

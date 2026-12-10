@@ -40,7 +40,7 @@
 <main>
 <header><h1>SpectrumAnalyzer</h1><p>spectrumAnalyzer/SpectrumAnalyzer.swf · 75×50 · 32 fps · 1 frame · Flash 5 · 2002-01-28</p></header>
 <div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
-<div class="notes"><strong>Not fully converted yet.</strong> This movie uses Flash features the canvas player does not support yet:<ul><li>character type not rendered yet: DefineEditTextTag</li><li>mask layers (clipDepth) not rendered yet</li></ul></div>
+
 <h2>ActionScript</h2><p class="empty">This movie has no ActionScript: it is a timeline animation (tweens and keyframes only).</p>
 </main>
 <script>
@@ -137,6 +137,11 @@ var FlashPlayer = (function () {
     this.shape = key && player.scene.shapes[key] || null;
     this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
     this.ratio = 0;                    // shape tween position, 0..65535
+    this.field = key && player.scene.texts && player.scene.texts[key] || null;   // text field
+    this.button = key && player.scene.buttons && player.scene.buttons[key] || null;
+    this.buttonState = "up";
+    this.parts = null;                 // a button's characters: [{rec, clip}]
+    this.clipDepth = 0;                // > 0: this is a mask over depths up to clipDepth
     this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
     this.frame = -1;                   // 0-based current frame
     this.playing = true;
@@ -193,6 +198,21 @@ var FlashPlayer = (function () {
 
   Clip.prototype.enterFirstFrame = function () {
     if (this.frames) this.gotoFrame(0, true);
+    if (this.button && !this.parts) {
+      var self = this;
+      this.parts = this.button.records.slice().sort(function (a, b) { return a.depth - b.depth; })
+        .map(function (rec) {
+          var c = new Clip(self.player, rec.id, self);
+          c.depth = rec.depth; c.m = rec.m; c.cx = rec.cx || null; c.name = "";
+          if (c.frames) c.gotoFrame(0, true);
+          return { rec: rec, clip: c };
+        });
+    }
+    if (this.field && this.field.var && this.field.text) {
+      // a field shows its initial text by setting its variable, if that is unset
+      var v = this.player.fieldVar(this);
+      if (v && v.owner.vars[v.name] === undefined) v.owner.vars[v.name] = this.field.text;
+    }
     this.player.queue.push({ clip: this, event: "load" });
   };
 
@@ -232,6 +252,7 @@ var FlashPlayer = (function () {
           if (op.m) c.m = op.m;
           if (op.cx) c.cx = op.cx;
           if (op.ratio !== undefined) c.ratio = op.ratio;
+          if (op.clipDepth) c.clipDepth = op.clipDepth;
           this.addChild(c);
           continue;
         }
@@ -532,6 +553,26 @@ var FlashPlayer = (function () {
     var gks = this.globalKeys, ci = this.ci;
     Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
     this.compiled = new Map();
+    this.images = {};
+    Object.keys(scene.bitmaps || {}).forEach(function (id) {
+      var img = new Image();
+      img.src = scene.bitmaps[id];
+      this.images[id] = img;
+    }, this);
+    this.fontFamily = {};
+    Object.keys(scene.fonts || {}).forEach(function (id) {
+      var f = scene.fonts[id], family = "swf-font-" + scene.name + "-" + id;
+      this.fontFamily[id] = (f.woff ? '"' + family + '", ' : "") + (f.name ? '"' + f.name + '", ' : "") + "sans-serif";
+      if (f.woff && window.FontFace && document.fonts) {
+        new FontFace(family, "url(data:font/woff;base64," + f.woff + ")").load()
+          .then(function (face) { document.fonts.add(face); })
+          .catch(function () { /* falls back to the font's name, then sans-serif */ });
+      }
+    }, this);
+    this.focus = null;            // input text field being typed into
+    this.hover = null;            // button under the mouse
+    this.pressed = null;          // button the mouse went down on
+    this.buttonFns = {};
     this.errors = [];             // script errors, for checking a conversion
     this.start = performance.now();
     var dpr = window.devicePixelRatio || 1;
@@ -697,7 +738,7 @@ var FlashPlayer = (function () {
     var box = null, self = this;
     (function walk(c) {
       var wm = c.worldMatrix();
-      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      var b = c.shape || c.morph || c.field ? self.scene.bounds[String(c.id)] : null;
       if (b) {
         [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
           var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
@@ -708,6 +749,9 @@ var FlashPlayer = (function () {
             box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
           }
         });
+      }
+      if (c.parts) {  // a button measures as its current state
+        c.parts.forEach(function (part) { if (part.rec.states.indexOf(c.buttonState) >= 0) walk(part.clip); });
       }
       c.list.forEach(walk);
     })(clip);
@@ -722,19 +766,75 @@ var FlashPlayer = (function () {
   };
 
   Player.prototype.drawClip = function (clip, cx) {
-    var ctx = this.ctx, self = this;
+    var ctx = this.ctx, self = this, maskUntil = 0;
     if (clip.drawing) this.drawCommands(clip.drawing, cx);
     var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
     depths.forEach(function (depth) {
-      var c = clip.list.get(depth), m = c.m;
-      if (!c.visible) return;
-      var ccx = concatCx(c.cx, cx);
-      ctx.save();
-      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      if (c.shape) self.drawShape(c.id, c.shape, ccx);
-      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
-      self.drawClip(c, ccx);
-      ctx.restore();
+      var c = clip.list.get(depth);
+      if (maskUntil && depth > maskUntil) { ctx.restore(); maskUntil = 0; }
+      if (c.clipDepth) {
+        // a mask: not drawn itself; the depths above it, up to clipDepth, show only inside it
+        if (maskUntil) ctx.restore();
+        var outline = new Path2D();
+        self.addOutline(c, ctx.getTransform().multiply(new DOMMatrix(c.m)), outline);
+        ctx.save();
+        self.applyClip(outline);
+        maskUntil = c.clipDepth;
+        return;
+      }
+      self.drawChild(c, cx);
+    });
+    if (maskUntil) ctx.restore();
+  };
+
+  // Clip to a device-space outline while keeping the current transform.
+  Player.prototype.applyClip = function (outline) {
+    var ctx = this.ctx, t = ctx.getTransform();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clip(outline);
+    ctx.setTransform(t);
+  };
+
+  Player.prototype.drawChild = function (c, cx) {
+    if (!c.visible) return;
+    var ctx = this.ctx, m = c.m, self = this;
+    var ccx = concatCx(c.cx, cx);
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (c.shape) this.drawShape(c.id, c.shape, ccx);
+    else if (c.morph) this.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+    else if (c.field) this.drawField(c, ccx);
+    else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(c.buttonState) >= 0) self.drawChild(part.clip, ccx);
+      });
+    }
+    this.drawClip(c, ccx);
+    ctx.restore();
+  };
+
+  // Everything a clip draws, as one device-space outline (for masks and buttons' hit areas).
+  Player.prototype.addOutline = function (c, matrix, out, state) {
+    var self = this;
+    if (c.shape) {
+      c.shape.forEach(function (p, i) {
+        out.addPath(self.path(c.id, i, p.d), p.m ? matrix.multiply(new DOMMatrix(p.m)) : matrix);
+      });
+    } else if (c.morph) {
+      c.morph.forEach(function (p, i) { out.addPath(new Path2D(self.morphD(c.id, i, p, c.ratio / 65535)), matrix); });
+    } else if (c.field) {
+      var b = self.scene.bounds[String(c.id)], r = new Path2D();
+      r.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+      out.addPath(r, matrix);
+    } else if (c.parts) {
+      c.parts.forEach(function (part) {
+        if (part.rec.states.indexOf(state || c.buttonState) >= 0) {
+          self.addOutline(part.clip, matrix.multiply(new DOMMatrix(part.clip.m)), out);
+        }
+      });
+    }
+    c.list.forEach(function (k) {
+      if (k.visible && !k.clipDepth) self.addOutline(k, matrix.multiply(new DOMMatrix(k.m)), out);
     });
   };
 
@@ -744,17 +844,22 @@ var FlashPlayer = (function () {
 
   // A shape tween: both outlines have the same commands, so blend their numbers.
   var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.morphD = function (id, i, p, t) {
+    var k = "m" + id + ":" + i;
+    var ends = this.paths[k] || (this.paths[k] = {
+      parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+    });
+    var d = ends.parts[0];
+    for (var j = 0; j < ends.a.length; j++) {
+      var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+      d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+    }
+    return d;
+  };
+
   Player.prototype.drawMorph = function (id, morph, t, cx) {
     for (var i = 0; i < morph.length; i++) {
-      var p = morph[i], k = "m" + id + ":" + i;
-      var ends = this.paths[k] || (this.paths[k] = {
-        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
-      });
-      var d = ends.parts[0];
-      for (var j = 0; j < ends.a.length; j++) {
-        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
-        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
-      }
+      var p = morph[i], d = this.morphD(id, i, p, t);
       var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
       var mixRgb = function (v) {
         if (!v) return v;
@@ -771,7 +876,21 @@ var FlashPlayer = (function () {
 
   Player.prototype.drawPath = function (p, path, cx) {
     var ctx = this.ctx;
+    if (p.m) { ctx.save(); ctx.transform(p.m[0], p.m[1], p.m[2], p.m[3], p.m[4], p.m[5]); }
     {
+      if (p.bitmap !== undefined) {
+        var img = this.images[p.bitmap];
+        if (img && img.complete && img.naturalWidth) {
+          var pat = ctx.createPattern(img, "repeat");
+          pat.setTransform(new DOMMatrix(p.bm));
+          ctx.save();
+          ctx.globalAlpha = cx ? Math.max(0, Math.min(1, cx.mult[3] + cx.add[3] / 255)) : 1;
+          ctx.imageSmoothingEnabled = !p.pixelated;
+          ctx.fillStyle = pat;
+          ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+          ctx.restore();
+        }
+      }
       if (p.fill) {
         ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
         ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
@@ -795,6 +914,176 @@ var FlashPlayer = (function () {
         }
       }
     }
+    if (p.m) ctx.restore();
+  };
+
+  // A text field's variable: {owner clip, name}. "name", "/path:name" and "path.name" forms.
+  Player.prototype.fieldVar = function (c) {
+    var s = String(c.field.var), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+    var owner = at < 0 ? c.parent : this.resolve(c.parent, s.slice(0, at) || "/");
+    return owner ? { owner: owner, name: key(owner, at < 0 ? s : s.slice(at + 1)) } : null;
+  };
+
+  Player.prototype.drawField = function (c, cx) {
+    var f = c.field, ctx = this.ctx, b = f.bounds, value;
+    if (f.var) {
+      var v = this.fieldVar(c);
+      value = v ? v.owner.vars[v.name] : undefined;
+    } else {
+      value = c.vars[key(c, "text")];
+      if (value === undefined) value = f.text;
+    }
+    var text = value === undefined || value === null ? "" : String(value);
+    if (f.password) text = text.replace(/./g, "*");
+    var focused = this.focus === c;
+    if (f.html) text = text.replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    var w = b[2] - b[0], h = b[3] - b[1];
+    ctx.save();
+    if (f.border) {
+      ctx.fillStyle = colour("#ffffff", 1, cx); ctx.fillRect(b[0], b[1], w, h);
+      ctx.strokeStyle = colour("#000000", 1, cx); ctx.lineWidth = 1; ctx.strokeRect(b[0], b[1], w, h);
+    }
+    var clip = new Path2D(); clip.rect(b[0], b[1], w, h); ctx.clip(clip);
+    ctx.font = f.size + "px " + (this.fontFamily[f.font] || "sans-serif");
+    ctx.fillStyle = colour(f.color.slice(0, 3), f.color[3] / 255, cx);
+    ctx.textBaseline = "alphabetic";
+    var inner = w - 4 - f.margin[0] - f.margin[1], lines = [];
+    text.split(/\r\n|\r|\n/).forEach(function (para, i) {
+      if (!f.multiline && i > 0) { lines[lines.length - 1] += " " + para; return; }
+      if (!f.wrap) { lines.push(para); return; }
+      var line = "";
+      para.split(/(\s+)/).forEach(function (word) {
+        if (line && ctx.measureText(line + word).width > inner && word.trim()) { lines.push(line.replace(/\s+$/, "")); line = word.replace(/^\s+/, ""); }
+        else line += word;
+      });
+      lines.push(line);
+    });
+    var lineHeight = f.size * 1.15 + f.leading, y = b[1] + 2 + f.size * 0.9;
+    lines.forEach(function (line, i) {
+      var lw = ctx.measureText(line).width, x = b[0] + 2 + f.margin[0];
+      if (f.align === 1) x = b[2] - 2 - f.margin[1] - lw;
+      else if (f.align === 2) x = b[0] + 2 + f.margin[0] + (inner - lw) / 2;
+      ctx.fillText(line, x, y);
+      // a blinking caret after the text of a focused input field
+      if (focused && i === lines.length - 1 && Math.floor(performance.now() / 530) % 2 === 0) {
+        ctx.fillRect(x + lw + 1, y - f.size * 0.85, 1, f.size);
+      }
+      y += lineHeight;
+    });
+    ctx.restore();
+  };
+
+  /* input text fields */
+
+  Player.prototype.fieldAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var found = null, self = this;
+    (function search(clip, matrix) {
+      clip.list.forEach(function (c) {
+        if (!c.visible || c.removed || c.clipDepth) return;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.field && c.field.input) {
+          var area = new Path2D();
+          self.addOutline(c, m, area);
+          if (probe.isPointInPath(area, x, y)) found = c;
+        }
+        search(c, m);
+      });
+    })(this.root, new DOMMatrix());
+    return found;
+  };
+
+  // The variable a field shows: {owner, name}; a field with none keeps its own "text".
+  Player.prototype.fieldTarget = function (c) {
+    return c.field.var ? this.fieldVar(c) : { owner: c, name: key(c, "text") };
+  };
+
+  // Typing goes through a hidden textarea, so keyboards on phones and input methods work.
+  Player.prototype.focusField = function (c) {
+    this.focus = c || null;
+    var ta = this.textInput, self = this;
+    if (!c) { if (ta && document.activeElement === ta) ta.blur(); return; }
+    if (!ta) {
+      ta = this.textInput = document.createElement("textarea");
+      ta.setAttribute("aria-label", "Text field");
+      ta.setAttribute("autocomplete", "off");
+      ta.spellcheck = false;
+      ta.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;resize:none;";
+      document.body.appendChild(ta);
+      ta.addEventListener("input", function () {
+        var t = self.focus && self.fieldTarget(self.focus);
+        if (t) t.owner.vars[t.name] = ta.value.replace(/\r?\n/g, "\r");
+      });
+      ta.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !(self.focus && self.focus.field.multiline)) e.preventDefault();
+      });
+      ta.addEventListener("blur", function () { self.focus = null; });
+    }
+    var t = this.fieldTarget(c), v = t ? t.owner.vars[t.name] : "";
+    ta.value = v === undefined || v === null ? "" : String(v).replace(/\r/g, "\n");
+    ta.maxLength = c.field.maxLength || 524288;
+    var r = this.canvas.getBoundingClientRect();
+    ta.style.left = r.left + "px"; ta.style.top = r.top + "px";
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+
+  /* buttons */
+
+  // The topmost button whose hit area is under (x, y), in stage coordinates.
+  Player.prototype.buttonAt = function (x, y) {
+    var probe = this.probe || (this.probe = document.createElement("canvas").getContext("2d"));
+    var self = this;
+    function search(clip, matrix) {
+      var depths = Array.from(clip.list.keys()).sort(function (a, b) { return b - a; });
+      for (var i = 0; i < depths.length; i++) {
+        var c = clip.list.get(depths[i]);
+        if (!c.visible || c.removed || c.clipDepth) continue;
+        var m = matrix.multiply(new DOMMatrix(c.m));
+        if (c.parts) {
+          var area = new Path2D();
+          self.addOutline(c, m, area, "hit");
+          if (probe.isPointInPath(area, x, y)) return c;
+        } else {
+          var found = search(c, m);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    return search(this.root, new DOMMatrix());
+  };
+
+  Player.prototype.fireButton = function (b, event) {
+    if (!event || !b.button.events[event]) return;
+    var fns = this.buttonFns[b.id] || (this.buttonFns[b.id] = this.compileEvents(b.button.events));
+    // a button's handlers run in the timeline that holds the button
+    this.run(b.parent, fns[event]);
+  };
+
+  Player.prototype.pointer = function (type) {
+    var hit = this.buttonAt(this.mouse.x, this.mouse.y), was = this.hover, pressed = this.pressed;
+    if (was && was.removed) was = this.hover = null;
+    if (pressed && pressed.removed) pressed = this.pressed = null;
+    if (hit !== was) {
+      if (was) { was.buttonState = "up"; this.fireButton(was, pressed === was ? "dragOut" : pressed ? null : "rollOut"); }
+      if (hit) {
+        hit.buttonState = pressed === hit ? "down" : pressed ? "up" : "over";
+        this.fireButton(hit, pressed === hit ? "dragOver" : pressed ? null : "rollOver");
+      }
+      this.hover = hit;
+    }
+    if (type === "down" && !hit) this.focusField(this.fieldAt(this.mouse.x, this.mouse.y));
+    var overField = !hit && this.fieldAt(this.mouse.x, this.mouse.y);
+    if (type === "down" && hit) { this.pressed = hit; hit.buttonState = "down"; this.fireButton(hit, "press"); }
+    if (type === "up" && pressed) {
+      this.pressed = null;
+      if (hit === pressed) { pressed.buttonState = "over"; this.fireButton(pressed, "release"); }
+      else { pressed.buttonState = "up"; this.fireButton(pressed, "releaseOutside"); }
+    }
+    this.canvas.style.cursor = hit ? "pointer" : overField ? "text" : "";
+    this.flush();
   };
 
   // Drawing API: strokes are drawn as they go, fills close on endFill.
@@ -881,7 +1170,12 @@ var FlashPlayer = (function () {
       mbord: function (s) { return String(s).charCodeAt(0); },
       mblength: function (s) { return String(s).length; },
       mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
-      getURL: function (url, win) { window.open(url, win || "_self"); },
+      // Links to the web open in a new tab; relative ones (files next to the old SWF) are gone.
+      getURL: function (url) {
+        var u = String(url);
+        if (/^https?:\/\//i.test(u)) window.open(u, "_blank", "noopener");
+        else console.warn("getURL(" + u + "): not available in this conversion");
+      },
       fscommand: function () {},
       play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
       gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
@@ -947,14 +1241,18 @@ var FlashPlayer = (function () {
       pos(e);
       if (player.drag) player.updateDrag();
       player.root.dispatch("mouseMove"); player.flush();
+      player.pointer("move");
     });
     canvas.addEventListener("mousedown", function (e) {
+      e.preventDefault(); // keep focus where the player puts it (a text field), and no text selection
       pos(e); player.mouse.down = true;
       player.root.dispatch("mouseDown"); player.flush();
+      player.pointer("down");
     });
     window.addEventListener("mouseup", function (e) {
       pos(e); player.mouse.down = false;
       player.root.dispatch("mouseUp"); player.flush();
+      player.pointer("up");
     });
     window.addEventListener("keydown", function (e) {
       player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
@@ -1002,7 +1300,7 @@ var FlashPlayer = (function () {
   return { play: play };
 })();
 
-window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"SpectrumAnalyzer","version":5,"width":75.0,"height":50.0,"fps":32.0,"bg":"#262626","shapes":{"1":[{"d":"M2.0 49.95 L2.0 40.05 73.0 40.05 73.0 49.95 2.0 49.95","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true},{"d":"M73.0 41.1 L2.0 41.1 2.0 40.1 73.0 40.1 73.0 41.1","fill":"url(#gradient1)","fillAlpha":1.0,"evenodd":true}],"2":[{"d":"M57.0 26.1 L57.0 39.1 54.0 39.1 54.0 26.1 57.0 26.1 M45.0 26.1 L45.0 39.1 42.0 39.1 42.0 26.1 45.0 26.1 M49.0 26.1 L49.0 39.1 46.0 39.1 46.0 26.1 49.0 26.1 M58.0 26.1 L61.0 26.1 61.0 39.1 58.0 39.1 58.0 26.1 M50.0 26.1 L53.0 26.1 53.0 39.1 50.0 39.1 50.0 26.1 M41.0 39.1 L38.0 39.1 38.0 26.1 41.0 26.1 41.0 39.1 M65.0 26.1 L65.0 39.1 62.0 39.1 62.0 26.1 65.0 26.1 M69.0 26.1 L69.0 39.1 66.0 39.1 66.0 26.1 69.0 26.1 M73.0 26.1 L73.0 39.1 70.0 39.1 70.0 26.1 73.0 26.1 M17.0 26.1 L17.0 39.1 14.0 39.1 14.0 26.1 17.0 26.1 M9.0 26.1 L9.0 39.1 6.0 39.1 6.0 26.1 9.0 26.1 M5.0 26.1 L5.0 39.1 2.0 39.1 2.0 26.1 5.0 26.1 M18.0 26.1 L21.0 26.1 21.0 39.1 18.0 39.1 18.0 26.1 M10.0 26.1 L13.0 26.1 13.0 39.1 10.0 39.1 10.0 26.1 M37.0 26.1 L37.0 39.1 34.0 39.1 34.0 26.1 37.0 26.1 M25.0 26.1 L25.0 39.1 22.0 39.1 22.0 26.1 25.0 26.1 M29.0 26.1 L29.0 39.1 26.0 39.1 26.0 26.1 29.0 26.1 M33.0 39.1 L30.0 39.1 30.0 26.1 33.0 26.1 33.0 39.1","fill":"#ff0000","fillAlpha":1.0,"evenodd":true}],"3":[{"d":"M73.0 39.1 L2.0 39.1 2.0 26.1 73.0 26.1 73.0 39.1","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true}],"4":[{"d":"M65.0 24.1 L65.0 25.1 62.0 25.1 62.0 24.1 65.0 24.1 M69.0 24.1 L69.0 25.1 66.0 25.1 66.0 24.1 69.0 24.1 M73.0 24.1 L73.0 25.1 70.0 25.1 70.0 24.1 73.0 24.1 M45.0 24.1 L45.0 25.1 42.0 25.1 42.0 24.1 45.0 24.1 M49.0 24.1 L49.0 25.1 46.0 25.1 46.0 24.1 49.0 24.1 M57.0 24.1 L57.0 25.1 54.0 25.1 54.0 24.1 57.0 24.1 M53.0 24.1 L53.0 25.1 50.0 25.1 50.0 24.1 53.0 24.1 M61.0 24.1 L61.0 25.1 58.0 25.1 58.0 24.1 61.0 24.1 M41.0 25.1 L38.0 25.1 38.0 24.1 41.0 24.1 41.0 25.1 M25.0 24.1 L25.0 25.1 22.0 25.1 22.0 24.1 25.0 24.1 M29.0 24.1 L29.0 25.1 26.0 25.1 26.0 24.1 29.0 24.1 M37.0 24.1 L37.0 25.1 34.0 25.1 34.0 24.1 37.0 24.1 M33.0 24.1 L33.0 25.1 30.0 25.1 30.0 24.1 33.0 24.1 M5.0 24.1 L5.0 25.1 2.0 25.1 2.0 24.1 5.0 24.1 M9.0 24.1 L9.0 25.1 6.0 25.1 6.0 24.1 9.0 24.1 M17.0 24.1 L17.0 25.1 14.0 25.1 14.0 24.1 17.0 24.1 M13.0 24.1 L13.0 25.1 10.0 25.1 10.0 24.1 13.0 24.1 M21.0 24.1 L21.0 25.1 18.0 25.1 18.0 24.1 21.0 24.1","fill":"#dc9203","fillAlpha":1.0,"evenodd":true}]},"morphs":{},"bounds":{"1":[2.0,40.05,73.0,49.95],"2":[2.0,26.1,73.0,39.1],"3":[2.0,26.1,73.0,39.1],"4":[2.0,24.1,73.0,25.1]},"sprites":{},"labels":{},"root":[[{"op":"place","depth":2,"id":1,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":3,"id":2,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":4,"id":3,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":6,"id":4,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":7,"id":6,"m":[1,0,0,1,7.5,3.1]}]],"warnings":["character type not rendered yet: DefineEditTextTag","mask layers (clipDepth) not rendered yet"]});
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"SpectrumAnalyzer","version":5,"width":75.0,"height":50.0,"fps":32.0,"bg":"#262626","shapes":{"1":[{"d":"M2.0 49.95 L2.0 40.05 73.0 40.05 73.0 49.95 2.0 49.95","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true},{"d":"M73.0 41.1 L2.0 41.1 2.0 40.1 73.0 40.1 73.0 41.1","fill":"url(#gradient1)","fillAlpha":1.0,"evenodd":true}],"2":[{"d":"M57.0 26.1 L57.0 39.1 54.0 39.1 54.0 26.1 57.0 26.1 M45.0 26.1 L45.0 39.1 42.0 39.1 42.0 26.1 45.0 26.1 M49.0 26.1 L49.0 39.1 46.0 39.1 46.0 26.1 49.0 26.1 M58.0 26.1 L61.0 26.1 61.0 39.1 58.0 39.1 58.0 26.1 M50.0 26.1 L53.0 26.1 53.0 39.1 50.0 39.1 50.0 26.1 M41.0 39.1 L38.0 39.1 38.0 26.1 41.0 26.1 41.0 39.1 M65.0 26.1 L65.0 39.1 62.0 39.1 62.0 26.1 65.0 26.1 M69.0 26.1 L69.0 39.1 66.0 39.1 66.0 26.1 69.0 26.1 M73.0 26.1 L73.0 39.1 70.0 39.1 70.0 26.1 73.0 26.1 M17.0 26.1 L17.0 39.1 14.0 39.1 14.0 26.1 17.0 26.1 M9.0 26.1 L9.0 39.1 6.0 39.1 6.0 26.1 9.0 26.1 M5.0 26.1 L5.0 39.1 2.0 39.1 2.0 26.1 5.0 26.1 M18.0 26.1 L21.0 26.1 21.0 39.1 18.0 39.1 18.0 26.1 M10.0 26.1 L13.0 26.1 13.0 39.1 10.0 39.1 10.0 26.1 M37.0 26.1 L37.0 39.1 34.0 39.1 34.0 26.1 37.0 26.1 M25.0 26.1 L25.0 39.1 22.0 39.1 22.0 26.1 25.0 26.1 M29.0 26.1 L29.0 39.1 26.0 39.1 26.0 26.1 29.0 26.1 M33.0 39.1 L30.0 39.1 30.0 26.1 33.0 26.1 33.0 39.1","fill":"#ff0000","fillAlpha":1.0,"evenodd":true}],"3":[{"d":"M73.0 39.1 L2.0 39.1 2.0 26.1 73.0 26.1 73.0 39.1","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true}],"4":[{"d":"M65.0 24.1 L65.0 25.1 62.0 25.1 62.0 24.1 65.0 24.1 M69.0 24.1 L69.0 25.1 66.0 25.1 66.0 24.1 69.0 24.1 M73.0 24.1 L73.0 25.1 70.0 25.1 70.0 24.1 73.0 24.1 M45.0 24.1 L45.0 25.1 42.0 25.1 42.0 24.1 45.0 24.1 M49.0 24.1 L49.0 25.1 46.0 25.1 46.0 24.1 49.0 24.1 M57.0 24.1 L57.0 25.1 54.0 25.1 54.0 24.1 57.0 24.1 M53.0 24.1 L53.0 25.1 50.0 25.1 50.0 24.1 53.0 24.1 M61.0 24.1 L61.0 25.1 58.0 25.1 58.0 24.1 61.0 24.1 M41.0 25.1 L38.0 25.1 38.0 24.1 41.0 24.1 41.0 25.1 M25.0 24.1 L25.0 25.1 22.0 25.1 22.0 24.1 25.0 24.1 M29.0 24.1 L29.0 25.1 26.0 25.1 26.0 24.1 29.0 24.1 M37.0 24.1 L37.0 25.1 34.0 25.1 34.0 24.1 37.0 24.1 M33.0 24.1 L33.0 25.1 30.0 25.1 30.0 24.1 33.0 24.1 M5.0 24.1 L5.0 25.1 2.0 25.1 2.0 24.1 5.0 24.1 M9.0 24.1 L9.0 25.1 6.0 25.1 6.0 24.1 9.0 24.1 M17.0 24.1 L17.0 25.1 14.0 25.1 14.0 24.1 17.0 24.1 M13.0 24.1 L13.0 25.1 10.0 25.1 10.0 24.1 13.0 24.1 M21.0 24.1 L21.0 25.1 18.0 25.1 18.0 24.1 21.0 24.1","fill":"#dc9203","fillAlpha":1.0,"evenodd":true}]},"morphs":{},"bounds":{"1":[2.0,40.05,73.0,49.95],"2":[2.0,26.1,73.0,39.1],"3":[2.0,26.1,73.0,39.1],"4":[2.0,24.1,73.0,25.1],"6":[-2.0,-2.0,67.0,22.6]},"sprites":{},"labels":{},"root":[[{"op":"place","depth":2,"id":1,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":3,"id":2,"m":[1,0,0,1,0.0,0.0],"clipDepth":5},{"op":"place","depth":4,"id":3,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":6,"id":4,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":7,"id":6,"m":[1,0,0,1,7.5,3.1]}]],"bitmaps":{},"texts":{"6":{"bounds":[-2.0,-2.0,67.0,22.6],"var":"time","text":"00:24","size":22.0,"color":[204,204,204,255],"align":1,"multiline":false,"wrap":false,"leading":2.0,"margin":[0.0,0.0],"border":false,"html":false,"input":false,"password":false,"maxLength":0,"font":"5"}},"buttons":{},"fonts":{"5":{"name":"Digital Readout Upright","woff":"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"}},"warnings":[]});
 </script>
 </body>
 </html>
