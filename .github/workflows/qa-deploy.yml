@@ -71,6 +71,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       source_uri: ${{ steps.archive.outputs.uri }}
+      latest: ${{ steps.latest.outputs.latest }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment:
@@ -86,17 +87,18 @@ jobs:
         node-version: '20.19.0'
 
     - name: Require latest main before live deployment
-      env:
-        GH_TOKEN: ${{ github.token }}
+      id: latest
       run: node .github/scripts/require-latest-main.js
 
     - name: Download tested QA build
+      if: steps.latest.outputs.latest == 'true'
       uses: actions/download-artifact@v4
       with:
         name: frontend-qa
         path: dist/apps/jouster-ui/browser
 
     - name: Configure AWS credentials
+      if: steps.latest.outputs.latest == 'true'
       uses: aws-actions/configure-aws-credentials@v4
       with:
         aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -106,6 +108,7 @@ jobs:
     # Private bucket: CloudFront reads it through Origin Access Control, and the "Serve QA over HTTPS only"
     # step turns its HTTP website endpoint into a redirect to https://qa.jouster.org.
     - name: Create QA S3 bucket if not exists
+      if: steps.latest.outputs.latest == 'true'
       run: |
         if ! aws s3api head-bucket --bucket qa.jouster.org 2>/dev/null; then
           echo "Creating private QA S3 bucket..."
@@ -119,6 +122,7 @@ jobs:
 
     # Lets "Promote Frontend: QA → Staging" report and verify exactly which commit it is shipping.
     - name: Write build-info.json
+      if: steps.latest.outputs.latest == 'true'
       run: |
         jq -n --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF_NAME" --arg run "$GITHUB_RUN_ID" \
           --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -127,12 +131,14 @@ jobs:
         cat dist/apps/jouster-ui/browser/build-info.json
 
     - name: Deploy to QA S3 bucket
+      if: steps.latest.outputs.latest == 'true'
       run: |
         echo "Deploying to QA environment..."
         aws s3 sync dist/apps/jouster-ui/browser/ s3://qa.jouster.org --delete --region us-west-2
         echo "✅ Deployment to qa.jouster.org complete!"
 
     - name: Archive this exact build for staging and production
+      if: steps.latest.outputs.latest == 'true'
       id: archive
       env:
         RELEASES_BUCKET: ${{ vars.FRONTEND_RELEASES_BUCKET || 'jouster-org-releases' }}
@@ -145,6 +151,7 @@ jobs:
     # existing *.jouster.org ACM certificate, reading the private bucket via Origin Access Control.
     # Idempotent: reuses the distribution that already has the qa.jouster.org alias, otherwise creates one.
     - name: Ensure QA CloudFront distribution (HTTPS)
+      if: steps.latest.outputs.latest == 'true'
       id: cdn
       env:
         QA_DOMAIN: qa.jouster.org
@@ -235,10 +242,12 @@ jobs:
     # CloudFront (Block Public Access on) and makes the website endpoint redirect to HTTPS.
     # Verifies the new origin before removing public access and rolls back if it fails.
     - name: Serve QA over HTTPS only
+      if: steps.latest.outputs.latest == 'true'
       run: bash .github/scripts/s3-origin-https.sh secure qa.jouster.org qa.jouster.org
 
     # Replaces the legacy CNAME to the S3 website endpoint with A/AAAA aliases to CloudFront.
     - name: Point qa.jouster.org at CloudFront
+      if: steps.latest.outputs.latest == 'true'
       env:
         QA_DOMAIN: qa.jouster.org
         CF_DOMAIN: ${{ steps.cdn.outputs.domain }}
@@ -274,11 +283,13 @@ jobs:
         echo "? ${QA_DOMAIN} now aliases ${CF_DOMAIN}"
 
     - name: Invalidate QA CloudFront cache
+      if: steps.latest.outputs.latest == 'true'
       run: |
         aws cloudfront create-invalidation --distribution-id "${{ steps.cdn.outputs.id }}" --paths '/*' \
           --query 'Invalidation.Id' --output text
 
     - name: Post deployment info
+      if: steps.latest.outputs.latest == 'true'
       run: |
         echo "?? QA Deployment Complete!"
         echo "QA Environment URLs:"
@@ -289,7 +300,7 @@ jobs:
 
   promote-staging:
     needs: deploy-qa
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.deploy-qa.outputs.latest == 'true'
     uses: ./.github/workflows/promote-frontend-staging.yml
     with:
       confirm: promote
@@ -299,7 +310,7 @@ jobs:
 
   promote-production:
     needs: [deploy-qa, promote-staging, deploy-backend-production]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.deploy-qa.outputs.latest == 'true'
     uses: ./.github/workflows/promote-frontend-production.yml
     with:
       confirm: promote
@@ -309,6 +320,6 @@ jobs:
 
   deploy-backend-production:
     needs: deploy-qa
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.deploy-qa.outputs.latest == 'true'
     uses: ./.github/workflows/deploy-backend-prod.yml
     secrets: inherit

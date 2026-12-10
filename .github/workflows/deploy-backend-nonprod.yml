@@ -70,32 +70,36 @@ jobs:
           node-version: '20.19.0'
 
       - name: Require latest main before live deployment
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: latest
         run: node .github/scripts/require-latest-main.js
 
       - name: Download Lambda package
+        if: steps.latest.outputs.latest == 'true'
         uses: actions/download-artifact@v4
         with:
           name: backend-nonprod
           path: dist/backend
 
       - name: Configure AWS credentials (OIDC)
+        if: steps.latest.outputs.latest == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_BACKEND_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Setup Terraform
+        if: steps.latest.outputs.latest == 'true'
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.15.6
 
       - name: Terraform init
+        if: steps.latest.outputs.latest == 'true'
         working-directory: ${{ env.TF_DIR }}
         run: terraform init -input=false
 
       - name: Terraform apply (AllAtOnce)
+        if: steps.latest.outputs.latest == 'true'
         working-directory: ${{ env.TF_DIR }}
         env:
           TF_VAR_acm_certificate_arn: ${{ secrets.NONPROD_ACM_CERT_ARN }}
@@ -109,6 +113,7 @@ jobs:
             -var="lambda_zip_path=../../../dist/backend/backend-lambda.zip"
 
       - name: Smoke-test /health (verify deploy markers)
+        if: steps.latest.outputs.latest == 'true'
         run: |
           set -e
           echo "Waiting for alias to settle..."; sleep 10

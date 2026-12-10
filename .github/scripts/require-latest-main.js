@@ -1,5 +1,6 @@
 'use strict';
 
+const { appendFileSync } = require('node:fs');
 const { execFileSync } = require('node:child_process');
 
 /**
@@ -12,17 +13,28 @@ function lsRemoteMain() {
   return { object: { sha: out.split(/\s+/)[0] || undefined } };
 }
 
-/** Refuses obsolete automatic releases before live changes; manual recovery remains available. */
+/**
+ * Decides whether this automatic release is still the newest main commit; manual recovery is always allowed.
+ * @returns {boolean} false when a newer main commit supersedes this run (its live steps should be skipped)
+ */
 function requireLatestMain(env, api = lsRemoteMain) {
-  if (env.GITHUB_EVENT_NAME !== 'push') return;
+  if (env.GITHUB_EVENT_NAME !== 'push') return true;
   if (env.GITHUB_REF !== 'refs/heads/main') throw new Error('Automatic deployment requires main');
   const latest = api(`repos/${env.GITHUB_REPOSITORY}/git/ref/heads/main`).object?.sha;
   if (!latest) throw new Error('Cannot determine the latest main commit; refusing deployment');
-  if (latest !== env.GITHUB_SHA) {
-    throw new Error('Superseded by a newer main commit; no deployment started. The newer run owns this release.');
-  }
+  return latest === env.GITHUB_SHA;
 }
 
-if (require.main === module) requireLatestMain(process.env);
+/** Writes `latest=true|false` for `if: steps.<id>.outputs.latest == 'true'` gates; superseded runs end green. */
+function main(env = process.env, api = lsRemoteMain, log = console.log) {
+  const latest = requireLatestMain(env, api);
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `latest=${latest}\n`);
+  if (!latest) {
+    log('::notice::Superseded by a newer main commit; deployment skipped. The newer run owns this release.');
+  }
+  return latest;
+}
 
-module.exports = { requireLatestMain };
+if (require.main === module) main();
+
+module.exports = { main, requireLatestMain };

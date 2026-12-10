@@ -98,31 +98,37 @@ jobs:
           node-version: '20.19.0'
 
       - name: Require latest main before deployment
+        id: latest
         run: node .github/scripts/require-latest-main.js
 
       - name: Download Lambda package
+        if: steps.latest.outputs.latest == 'true'
         uses: actions/download-artifact@v4
         with:
           name: backend-prod-lambda
           path: dist/backend
 
       - name: Configure AWS credentials (OIDC)
+        if: steps.latest.outputs.latest == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_BACKEND_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Setup Terraform
+        if: steps.latest.outputs.latest == 'true'
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.15.6
           terraform_wrapper: false
 
       - name: Terraform init
+        if: steps.latest.outputs.latest == 'true'
         working-directory: ${{ env.TF_DIR }}
         run: terraform init -input=false
 
       - name: Publish Lambda version and reconcile infrastructure
+        if: steps.latest.outputs.latest == 'true'
         working-directory: ${{ env.TF_DIR }}
         env:
           TF_VAR_acm_certificate_arn: ${{ secrets.PROD_ACM_CERT_ARN }}
@@ -136,6 +142,7 @@ jobs:
             -var="lambda_zip_path=../../../dist/backend/backend-lambda.zip"
 
       - name: Smoke-test published version and shift traffic with CodeDeploy
+        if: steps.latest.outputs.latest == 'true'
         env:
           DEPLOY_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
@@ -147,6 +154,7 @@ jobs:
           node scripts/deploy-backend-version.js
 
       - name: Smoke-test /health (verify deploy markers)
+        if: steps.latest.outputs.latest == 'true'
         run: |
           set -euo pipefail
           curl --retry 8 --retry-all-errors --retry-delay 10 -fsS https://api.jouster.org/health > health.json
