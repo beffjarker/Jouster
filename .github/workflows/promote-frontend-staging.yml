@@ -56,6 +56,16 @@ jobs:
       url: https://stg.jouster.org
 
     steps:
+      - name: Checkout deployment scripts
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Require latest main before live promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/require-latest-main.js
+
       - name: Require confirmation
         if: inputs.confirm != 'promote'
         run: |

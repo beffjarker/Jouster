@@ -12,21 +12,13 @@ permissions:
   id-token: write
   contents: read
 
-concurrency:
-  group: frontend-qa
-  cancel-in-progress: false
-
 jobs:
-  deploy-qa:
-    outputs:
-      source_uri: ${{ steps.archive.outputs.uri }}
+  build:
+    concurrency:
+      group: frontend-qa-build-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
-    # Allows for the one-time wait while a new CloudFront distribution deploys (up to ~35 min).
-    timeout-minutes: 75
-
-    environment:
-      name: qa
-      url: https://qa.jouster.org
+    timeout-minutes: 40
 
     steps:
     - name: Checkout code
@@ -63,7 +55,46 @@ jobs:
     - name: Test immutable release and backend deployment safeguards
       run: >-
         node --test .github/scripts/frontend-release.test.js scripts/deploy-backend-version.test.js
-        scripts/backend-bootstrap/bootstrap.spec.cjs
+        scripts/backend-bootstrap/bootstrap.spec.cjs .github/scripts/deploy-concurrency.test.js
+
+    - name: Upload tested QA build
+      uses: actions/upload-artifact@v4
+      with:
+        name: frontend-qa
+        path: dist/apps/jouster-ui/browser
+        if-no-files-found: error
+
+  deploy-qa:
+    needs: build
+    concurrency:
+      group: frontend-qa
+      cancel-in-progress: false
+    outputs:
+      source_uri: ${{ steps.archive.outputs.uri }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment:
+      name: qa
+      url: https://qa.jouster.org
+    steps:
+    - name: Checkout deployment scripts
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20.19.0'
+
+    - name: Require latest main before live deployment
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: node .github/scripts/require-latest-main.js
+
+    - name: Download tested QA build
+      uses: actions/download-artifact@v4
+      with:
+        name: frontend-qa
+        path: dist/apps/jouster-ui/browser
 
     - name: Configure AWS credentials
       uses: aws-actions/configure-aws-credentials@v4

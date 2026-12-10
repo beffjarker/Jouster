@@ -5,7 +5,7 @@
 Jouster uses **trunk-based development** with **build once, promote many** deployments.
 
 - `main` is the only long-lived branch. There is no `develop` or `release/*` branch.
-- Every merge to `main` is built once and deployed to QA.
+- The latest merge to `main` is built once and deployed to QA; superseded builds are cancelled.
 - That same artifact is promoted automatically, unchanged, to staging and then to production after checks pass.
 - Merging a PR is the release decision. Existing GitHub environment approval rules, if configured, still apply.
 
@@ -55,6 +55,12 @@ gh pr create --base main
 ---
 
 ## Releasing
+
+Main-merge build jobs cancel superseded builds/tests and pass their tested artifacts to separate deployment jobs.
+Active deployments and promotions finish under their existing environment locks; pending jobs are replaced by
+newer ready jobs. Each automatic deployment/promotion checks current `main` before starting and fails explicitly
+if superseded, without touching that environment. Manual recovery workflows remain available. Backend nonprod
+runs on every main push so an unrelated newer merge cannot strand a superseded backend change.
 
 1. **QA.** After a merge, `qa-deploy.yml` builds `main`, tests release safeguards, deploys to https://qa.jouster.org and archives the
    exact build under `s3://jouster-org-releases/builds/<sha>-<run>-<attempt>/` (bucket overridable).
