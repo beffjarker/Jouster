@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golden_ratio6</title>
+<script>if (window.self !== window.top) document.documentElement.classList.add("embedded");</script>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #2c3e50; background: #f5f7fa; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 20px 48px; }
+  header h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  header p { margin: 0; color: #7f8c8d; font-size: .95rem; }
+  .stage { display: flex; justify-content: center; margin: 20px 0; }
+  .stage-frame { padding: 12px; background: #fff; border-radius: 10px; box-shadow: 0 4px 16px rgba(44,62,80,.12);
+    max-width: 100%; box-sizing: border-box; }
+  canvas { display: block; }
+  .notes { margin: 0 0 20px; padding: 12px 16px; background: #fff8e1; border-left: 4px solid #f0b429; border-radius: 6px;
+    font-size: .9rem; }
+  .notes ul { margin: 6px 0 0; padding-left: 20px; }
+  h2 { font-size: 1.2rem; margin: 28px 0 8px; }
+  .lead { color: #7f8c8d; margin: 0 0 14px; font-size: .92rem; }
+  .script { margin: 0 0 16px; background: #1e1e2e; border-radius: 8px; overflow: hidden; }
+  .script h3 { margin: 0; padding: 8px 14px; font: 600 .85rem/1.4 'Segoe UI', sans-serif; color: #cdd6f4;
+    background: #313244; }
+  .script h3 small { color: #9399b2; font-weight: 400; margin-left: 6px; }
+  pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: .85rem/1.5 Consolas, 'Courier New', monospace;
+    color: #cdd6f4; tab-size: 3; }
+  .kw { color: #cba6f7; } .string { color: #a6e3a1; } .number { color: #fab387; }
+  .comment { color: #7f849c; font-style: italic; } .prop { color: #89dceb; }
+  .empty { color: #7f8c8d; font-style: italic; }
+  /* Inside a host page's iframe the host shows the title, so drop ours. */
+  html.embedded, html.embedded body { background: transparent; overflow: hidden; }
+  html.embedded header { display: none; }
+  html.embedded main { padding-top: 0; }
+  html.embedded .stage { margin-top: 0; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>golden_ratio6</h1><p>goldenRatio/golden_ratio6.swf · 600×600 · 32 fps · 1 frame · Flash 5 · 2002-01-17</p></header>
+<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
+
+<h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Movie clip 3 (circle) · frame 796<small>DefineSprite_3/frame_796/DoAction.as</small></h3><pre><code>removeMovieClip(<span class="prop">_parent</span>[<span class="kw">this</span>.<span class="prop">_name</span>]);</code></pre></section><section class="script"><h3>Main timeline · frame 1 · instance of clip 4 at depth 3 · onClipEvent(enterFrame)<small>frame_1/PlaceObject2_4_3/CLIPACTIONRECORD onClipEvent(enterFrame).as</small></h3><pre><code><span class="kw">onClipEvent</span>(enterFrame){
+   <span class="kw">if</span>(<span class="number">360</span> &lt; angle)
+   {
+      angle -= <span class="number">360</span>;
+   }
+   duplicateMovieClip(<span class="prop">_parent</span>.circle,<span class="string">&quot;circle&quot;</span> + count,<span class="number">16384</span> + count);
+   angle += step;
+   <span class="prop">_parent</span>[<span class="string">&quot;circle&quot;</span> + count].<span class="prop">_rotation</span> = angle;
+   count += <span class="number">1</span>;
+}</code></pre></section><section class="script"><h3>Main timeline · frame 1 · instance of clip 4 at depth 3 · onClipEvent(load)<small>frame_1/PlaceObject2_4_3/CLIPACTIONRECORD onClipEvent(load).as</small></h3><pre><code><span class="kw">onClipEvent</span>(load){
+   count = <span class="number">1</span>;
+   angle = <span class="number">0</span>;
+   step = <span class="number">137.5</span>;
+}</code></pre></section>
+</main>
+<script>
+/* Minimal Flash player for canvas: timeline + ActionScript 1 runtime.
+ *
+ * Plays the JSON scene written by swf2canvas.py: shapes (SVG path strings in
+ * pixels), sprites (movie clips with their own timelines), the root timeline
+ * as display-list operations per frame, and FFDec-decompiled AS1 scripts
+ * (frame actions and onClipEvent handlers) as source strings.
+ *
+ * Scripts run close to verbatim. Each one is compiled with `with (scope)`,
+ * where scope is a Proxy that resolves names the way Flash 5/6 did: the
+ * clip's own variables, then its properties (_x, _rotation...), then its
+ * named children, then Flash's global functions. Assignments to unknown names
+ * become clip variables, as in Flash.
+ *
+ * play() returns a handle for debugging:
+ *   handle.pause(), handle.resume(), handle.gotoFrame(n) (1-based), handle.root
+ */
+var FlashPlayer = (function () {
+  "use strict";
+
+  var DYNAMIC_DEPTH = 16384; // script depth d is stored at d + 16384, as in the Flash player
+  var RAD = Math.PI / 180;
+
+  /* ---------- colour ---------- */
+
+  function hexToRgb(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function concatCx(child, parent) {
+    if (!child) return parent;
+    if (!parent) return child;
+    var mult = [], add = [];
+    for (var i = 0; i < 4; i++) {
+      mult[i] = child.mult[i] * parent.mult[i];
+      add[i] = child.add[i] * parent.mult[i] + parent.add[i];
+    }
+    return { mult: mult, add: add };
+  }
+
+  function colour(rgb, alpha, cx) {
+    var c = typeof rgb === "string" ? hexToRgb(rgb) : rgb.slice(), a = alpha * 255;
+    if (cx) {
+      for (var i = 0; i < 3; i++) c[i] = c[i] * cx.mult[i] + cx.add[i];
+      a = a * cx.mult[3] + cx.add[3];
+    }
+    var cl = function (v) { return Math.max(0, Math.min(255, Math.round(v))); };
+    return "rgba(" + cl(c[0]) + "," + cl(c[1]) + "," + cl(c[2]) + "," + cl(a) / 255 + ")";
+  }
+
+  function numToRgb(n) { n = Number(n) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+
+  /* ---------- matrices ---------- */
+
+  function mul(p, c) { // parent * child
+    return [
+      p[0] * c[0] + p[2] * c[1], p[1] * c[0] + p[3] * c[1],
+      p[0] * c[2] + p[2] * c[3], p[1] * c[2] + p[3] * c[3],
+      p[0] * c[4] + p[2] * c[5] + p[4], p[1] * c[4] + p[3] * c[5] + p[5]
+    ];
+  }
+
+  function invertPoint(m, x, y) {
+    var det = m[0] * m[3] - m[1] * m[2];
+    if (!det) return { x: 0, y: 0 };
+    x -= m[4]; y -= m[5];
+    return { x: (m[3] * x - m[2] * y) / det, y: (-m[1] * x + m[0] * y) / det };
+  }
+
+  /* ---------- display objects ---------- */
+
+  var uid = 0;
+
+  // One class for everything on the display list. Shapes just have no frames.
+  function Clip(player, id, parent) {
+    this.player = player;
+    this.id = id;                      // character id, or null for the root / empty clips
+    this.uid = ++uid;
+    this.parent = parent || null;
+    this.m = [1, 0, 0, 1, 0, 0];
+    this.cx = null;
+    this.visible = true;
+    this.name = "";
+    this.depth = 0;
+    this.vars = Object.create(null);   // ActionScript variables
+    this.events = null;                // onClipEvent handlers {name: fn}
+    this.list = new Map();             // depth -> child Clip
+    this.drawing = null;               // MovieClip drawing API commands
+    this.removed = false;
+    var key = id == null ? null : String(id);
+    this.shape = key && player.scene.shapes[key] || null;
+    this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
+    this.ratio = 0;                    // shape tween position, 0..65535
+    this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
+    this.frame = -1;                   // 0-based current frame
+    this.playing = true;
+    this.placedFrame = -1;             // frame of the parent timeline that placed this, -1 if scripted
+    this.transformScripted = false;    // once a script moves it, the timeline stops doing so
+    this.as = makeFacade(this);
+    this.scope = makeScope(this);
+  }
+
+  Clip.prototype.totalFrames = function () { return this.frames ? this.frames.length : 1; };
+
+  Clip.prototype.root = function () {
+    var c = this;
+    while (c.parent) c = c.parent;
+    return c;
+  };
+
+  Clip.prototype.worldMatrix = function () {
+    var m = this.m, c = this.parent;
+    while (c) { m = mul(c.m, m); c = c.parent; }
+    return m;
+  };
+
+  Clip.prototype.target = function () {
+    if (!this.parent) return "/";
+    var parts = [], c = this;
+    while (c.parent) { parts.unshift(c.name); c = c.parent; }
+    return "/" + parts.join("/");
+  };
+
+  Clip.prototype.childByName = function (name) {
+    var found = null;
+    var want = key(this, name);
+    this.list.forEach(function (c) { if (!found && key(c, c.name) === want) found = c; });
+    return found;
+  };
+
+  /* timeline */
+
+  Clip.prototype.newChild = function (id, depth) {
+    var c = new Clip(this.player, id, this);
+    c.depth = depth;
+    c.name = "instance" + c.uid;
+    return c;
+  };
+
+  // Put a new child on the display list and run its first frame.
+  Clip.prototype.addChild = function (c) {
+    var old = this.list.get(c.depth);
+    if (old) old.unload();
+    this.list.set(c.depth, c);
+    c.enterFirstFrame();
+  };
+
+  Clip.prototype.enterFirstFrame = function () {
+    if (this.frames) this.gotoFrame(0, true);
+    this.player.queue.push({ clip: this, event: "load" });
+  };
+
+  Clip.prototype.unload = function () {
+    this.removed = true;
+    if (this.events && this.events.unload) this.player.run(this, this.events.unload);
+    this.list.forEach(function (c) { c.unload(); });
+  };
+
+  Clip.prototype.applyOps = function (frame, runScripts) {
+    var ops = this.frames[frame];
+    for (var i = 0; i < ops.length; i++) {
+      var op = ops[i];
+      if (op.op === "remove") {
+        var r = this.list.get(op.depth);
+        if (r) { r.unload(); this.list.delete(op.depth); }
+      } else if (op.op === "script") {
+        if (runScripts) this.player.queue.push({ clip: this, src: op.src });
+      } else if (op.op === "place") {
+        var prev = this.list.get(op.depth), c;
+        if (op.move && prev) {
+          c = prev;
+          if (op.id !== undefined && op.id !== prev.id) { // swap the character, keep the rest
+            c = this.newChild(op.id, op.depth);
+            c.m = prev.m; c.cx = prev.cx; c.name = prev.name; c.placedFrame = prev.placedFrame; c.ratio = prev.ratio;
+            prev.unload();
+            this.list.set(op.depth, c);
+            c.enterFirstFrame();
+          }
+        } else if (prev && !op.move && prev.placedFrame === frame && prev.id === op.id) {
+          c = prev; // still the same instance when a timeline loops back to it
+        } else {
+          c = this.newChild(op.id, op.depth);
+          c.placedFrame = frame;
+          if (op.name) c.name = op.name;
+          if (op.events) c.events = this.player.compileEvents(op.events);
+          if (op.m) c.m = op.m;
+          if (op.cx) c.cx = op.cx;
+          if (op.ratio !== undefined) c.ratio = op.ratio;
+          this.addChild(c);
+          continue;
+        }
+        if (op.m && !c.transformScripted) c.m = op.m;
+        if (op.cx && !c.transformScripted) c.cx = op.cx;
+        if (op.ratio !== undefined) c.ratio = op.ratio;
+        if (op.name) c.name = op.name;
+      }
+    }
+  };
+
+  // Jump to a 0-based frame. Going backwards rebuilds the timeline's objects
+  // from frame 0, keeping script-created clips, as the Flash player does.
+  Clip.prototype.gotoFrame = function (target, runScripts) {
+    if (!this.frames) return;
+    target = Math.max(0, Math.min(this.frames.length - 1, target));
+    if (target === this.frame) return;
+    var start = this.frame + 1;
+    if (target < this.frame) {
+      var self = this;
+      Array.from(this.list.keys()).forEach(function (d) {
+        var c = self.list.get(d);
+        if (d < DYNAMIC_DEPTH && c.placedFrame > 0) { c.unload(); self.list.delete(d); }
+      });
+      start = 0;
+    }
+    for (var f = start; f <= target; f++) this.applyOps(f, runScripts && f === target);
+    this.frame = target;
+  };
+
+  // One tick: move this timeline's playhead, then its children's.
+  Clip.prototype.advance = function () {
+    var children = Array.from(this.list.values());
+    if (this.frames && this.playing && this.frames.length > 1) {
+      var next = this.frame + 1 >= this.frames.length ? 0 : this.frame + 1;
+      this.gotoFrame(next, true);
+    }
+    children.forEach(function (c) { if (!c.removed && c.frames) c.advance(); });
+  };
+
+  Clip.prototype.dispatch = function (event, skip) {
+    var children = Array.from(this.list.values());
+    children.forEach(function (c) { if (!c.removed) c.dispatch(event, skip); });
+    if (this.removed || (skip && skip.has(this))) return;
+    if (this.events && this.events[event]) this.player.run(this, this.events[event]);
+    var handler = this.vars[key(this, "on" + event.charAt(0).toUpperCase() + event.slice(1))];
+    if (typeof handler === "function") this.player.call(this, handler);
+  };
+
+  /* properties, as ActionScript sees them */
+
+  Clip.prototype.getProps = function () {
+    var m = this.m;
+    var sx = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
+    var sy = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
+    var rot = Math.atan2(m[1], m[0]);
+    var skew = Math.atan2(-m[2], m[3]) - rot;
+    if (m[0] * m[3] - m[1] * m[2] < 0) sy = -sy;
+    return { sx: sx, sy: sy, rot: rot, skew: skew };
+  };
+
+  Clip.prototype.setProps = function (p) {
+    var r2 = p.rot + p.skew;
+    this.m = [p.sx * Math.cos(p.rot), p.sx * Math.sin(p.rot),
+      -p.sy * Math.sin(r2), p.sy * Math.cos(r2), this.m[4], this.m[5]];
+    this.transformScripted = true;
+  };
+
+  Clip.prototype.localBounds = function () {
+    var b = this.player.boundsOf(this);
+    return b;
+  };
+
+  var PROPS = {
+    _x: { get: function (c) { return c.m[4]; }, set: function (c, v) { c.m = c.m.slice(); c.m[4] = +v || 0; c.transformScripted = true; } },
+    _y: { get: function (c) { return c.m[5]; }, set: function (c, v) { c.m = c.m.slice(); c.m[5] = +v || 0; c.transformScripted = true; } },
+    _rotation: {
+      get: function (c) { return c.getProps().rot / RAD; },
+      set: function (c, v) {
+        var p = c.getProps(); v = ((+v || 0) % 360 + 540) % 360 - 180; p.rot = v * RAD; c.setProps(p);
+      }
+    },
+    _xscale: { get: function (c) { return c.getProps().sx * 100; }, set: function (c, v) { var p = c.getProps(); p.sx = (+v || 0) / 100; c.setProps(p); } },
+    _yscale: { get: function (c) { return c.getProps().sy * 100; }, set: function (c, v) { var p = c.getProps(); p.sy = (+v || 0) / 100; c.setProps(p); } },
+    _alpha: {
+      get: function (c) { return c.cx ? c.cx.mult[3] * 100 : 100; },
+      set: function (c, v) {
+        var cx = c.cx ? { mult: c.cx.mult.slice(), add: c.cx.add.slice() } : { mult: [1, 1, 1, 1], add: [0, 0, 0, 0] };
+        cx.mult[3] = (+v || 0) / 100; c.cx = cx; c.transformScripted = true;
+      }
+    },
+    _visible: { get: function (c) { return c.visible; }, set: function (c, v) { c.visible = !!v; } },
+    _name: { get: function (c) { return c.name; }, set: function (c, v) { c.name = String(v); } },
+    _currentframe: { get: function (c) { return c.frame + 1; } },
+    _totalframes: { get: function (c) { return c.totalFrames(); } },
+    _framesloaded: { get: function (c) { return c.totalFrames(); } },
+    _parent: { get: function (c) { return c.parent ? c.parent.as : undefined; } },
+    _root: { get: function (c) { return c.root().as; } },
+    _level0: { get: function (c) { return c.root().as; } },
+    _target: { get: function (c) { return c.target(); } },
+    _xmouse: { get: function (c) { var w = c.player.mouse; return invertPoint(c.worldMatrix(), w.x, w.y).x; } },
+    _ymouse: { get: function (c) { var w = c.player.mouse; return invertPoint(c.worldMatrix(), w.x, w.y).y; } },
+    _width: {
+      get: function (c) { var b = c.player.boundsIn(c, c.parent); return b ? b.xMax - b.xMin : 0; },
+      set: function (c, v) { var w = PROPS._width.get(c); if (w) PROPS._xscale.set(c, PROPS._xscale.get(c) * v / w); }
+    },
+    _height: {
+      get: function (c) { var b = c.player.boundsIn(c, c.parent); return b ? b.yMax - b.yMin : 0; },
+      set: function (c, v) { var h = PROPS._height.get(c); if (h) PROPS._yscale.set(c, PROPS._yscale.get(c) * v / h); }
+    },
+    _droptarget: { get: function () { return ""; } },
+    _url: { get: function () { return location.href; } },
+    _quality: { get: function () { return "HIGH"; }, set: function () {} },
+    _highquality: { get: function () { return 1; }, set: function () {} },
+    _focusrect: { get: function () { return true; }, set: function () {} }
+  };
+
+  /* MovieClip methods */
+
+  function M(fn) { return fn; }
+  var METHODS = {
+    play: M(function (c) { c.playing = true; }),
+    stop: M(function (c) { c.playing = false; }),
+    nextFrame: M(function (c) { c.gotoFrame(c.frame + 1, true); c.playing = false; }),
+    prevFrame: M(function (c) { c.gotoFrame(c.frame - 1, true); c.playing = false; }),
+    gotoAndPlay: M(function (c, f) { c.gotoFrame(c.player.frameIndex(c, f), true); c.playing = true; }),
+    gotoAndStop: M(function (c, f) { c.gotoFrame(c.player.frameIndex(c, f), true); c.playing = false; }),
+    duplicateMovieClip: M(function (c, name, depth) { return c.player.duplicate(c, name, depth); }),
+    removeMovieClip: M(function (c) { c.player.remove(c); }),
+    getDepth: M(function (c) { return c.depth - DYNAMIC_DEPTH; }),
+    swapDepths: M(function (c, t) {
+      var p = c.parent; if (!p) return;
+      var d = typeof t === "number" ? t + DYNAMIC_DEPTH : (unwrap(t) || {}).depth;
+      if (d === undefined) return;
+      var other = p.list.get(d);
+      p.list.delete(c.depth);
+      if (other) { p.list.set(c.depth, other); other.depth = c.depth; }
+      c.depth = d; p.list.set(d, c);
+    }),
+    createEmptyMovieClip: M(function (c, name, depth) {
+      var n = c.newChild(null, depth + DYNAMIC_DEPTH);
+      n.name = String(name);
+      c.addChild(n);
+      return n.as;
+    }),
+    attachMovie: M(function (c, linkage, name, depth) {
+      var id = c.player.scene.exports && c.player.scene.exports[linkage];
+      if (id === undefined) { console.warn("attachMovie: no linkage", linkage); return undefined; }
+      var n = c.newChild(id, depth + DYNAMIC_DEPTH);
+      n.name = String(name);
+      c.addChild(n);
+      return n.as;
+    }),
+    hitTest: M(function (c, a, b, shapeFlag) {
+      var bb = c.player.boundsIn(c, null);
+      if (!bb) return false;
+      if (typeof a === "number") {
+        return a >= bb.xMin && a <= bb.xMax && b >= bb.yMin && b <= bb.yMax;
+      }
+      var o = unwrap(a); if (!o) return false;
+      var ob = c.player.boundsIn(o, null); if (!ob) return false;
+      return bb.xMin <= ob.xMax && ob.xMin <= bb.xMax && bb.yMin <= ob.yMax && ob.yMin <= bb.yMax;
+    }),
+    getBounds: M(function (c, space) {
+      var b = c.player.boundsIn(c, space ? unwrap(space) : c);
+      return b || { xMin: 0, xMax: 0, yMin: 0, yMax: 0 };
+    }),
+    localToGlobal: M(function (c, pt) {
+      var m = c.worldMatrix(), x = pt.x, y = pt.y;
+      pt.x = m[0] * x + m[2] * y + m[4]; pt.y = m[1] * x + m[3] * y + m[5];
+    }),
+    globalToLocal: M(function (c, pt) {
+      var p = invertPoint(c.worldMatrix(), pt.x, pt.y); pt.x = p.x; pt.y = p.y;
+    }),
+    startDrag: M(function (c, lock, l, t, r, b) { c.player.startDrag(c, lock, l, t, r, b); }),
+    stopDrag: M(function (c) { c.player.drag = null; }),
+    // MX drawing API
+    clear: M(function (c) { c.drawing = null; }),
+    lineStyle: M(function (c, w, rgb, a) { cmd(c, ["style", w, rgb, a]); }),
+    beginFill: M(function (c, rgb, a) { cmd(c, ["fill", rgb, a]); }),
+    endFill: M(function (c) { cmd(c, ["end"]); }),
+    moveTo: M(function (c, x, y) { cmd(c, ["M", +x, +y]); }),
+    lineTo: M(function (c, x, y) { cmd(c, ["L", +x, +y]); }),
+    curveTo: M(function (c, cx, cy, x, y) { cmd(c, ["Q", +cx, +cy, +x, +y]); })
+  };
+
+  function cmd(c, a) { (c.drawing || (c.drawing = [])).push(a); }
+
+  /* ---------- the faces scripts see ---------- */
+
+  var FACADE = new WeakMap();
+  function unwrap(o) { return o && typeof o === "object" ? FACADE.get(o) || null : null; }
+
+  var HAS = Object.prototype.hasOwnProperty;
+
+  // Flash 6 and earlier ignore case in ActionScript names (_X is _x, Count is
+  // count); Flash 7 made them case-sensitive. key() gives the name to store
+  // and compare under.
+  function key(c, name) { return c.player.ci ? String(name).toLowerCase() : String(name); }
+
+  var METHOD_KEYS = null;
+  function methodName(c, name) {
+    if (!c.player.ci) return HAS.call(METHODS, name) ? name : null;
+    if (!METHOD_KEYS) {
+      METHOD_KEYS = Object.create(null);
+      Object.keys(METHODS).forEach(function (m) { METHOD_KEYS[m.toLowerCase()] = m; });
+    }
+    return METHOD_KEYS[name.toLowerCase()] || null;
+  }
+
+  function prop(c, name) {
+    var k = c.player.ci ? String(name).toLowerCase() : String(name);
+    return HAS.call(PROPS, k) ? PROPS[k] : null;
+  }
+
+  function lookup(c, name) {
+    var k = key(c, name);
+    if (k in c.vars) return { v: c.vars[k] };
+    var p = prop(c, name);
+    if (p) return { v: p.get(c) };
+    var m = methodName(c, name);
+    if (m) return { v: function () { return METHODS[m].apply(null, [c].concat(Array.from(arguments))); } };
+    var child = c.childByName(name);
+    if (child) return { v: child.as };
+    return null;
+  }
+
+  function assign(c, name, value) {
+    var p = prop(c, name);
+    if (p) {
+      if (p.set) p.set(c, value);
+    } else {
+      c.vars[key(c, name)] = value;
+    }
+  }
+
+  // `clip.foo` from script: variables, properties, methods, named children.
+  function makeFacade(c) {
+    var f = new Proxy(Object.create(null), {
+      get: function (_, name) {
+        if (typeof name !== "string") return undefined;
+        if (name === "toString") return function () { return c.target().replace(/\//g, ".").replace(/^\./, "_level0."); };
+        var r = lookup(c, name);
+        return r ? r.v : undefined;
+      },
+      set: function (_, name, value) { assign(c, String(name), value); return true; },
+      has: function (_, name) { return typeof name === "string" && !!lookup(c, name); },
+      deleteProperty: function (_, name) { delete c.vars[key(c, name)]; return true; }
+    });
+    FACADE.set(f, c);
+    return f;
+  }
+
+  // Name resolution for script code: clip first, then Flash globals.
+  function makeScope(c) {
+    return new Proxy(Object.create(null), {
+      has: function (_, name) { return typeof name === "string" && name !== "__with" && name !== "__this"; },
+      get: function (_, name) {
+        if (typeof name !== "string") return undefined; // Symbol.unscopables etc.
+        // Variables and properties first, then global functions: a bare
+        // duplicateMovieClip(target, ...) is the global, not this clip's method.
+        var k = key(c, name);
+        if (k in c.vars) return c.vars[k];
+        var p = prop(c, name);
+        if (p) return p.get(c);
+        var g = c.player.globals, gk = c.player.globalKeys[k];
+        if (gk !== undefined) {
+          var v = g[gk];
+          return typeof v === "function" && v.__clipFn ? function () { return v.apply(null, [c].concat(Array.from(arguments))); } : v;
+        }
+        var r = lookup(c, name);
+        if (r) return r.v;
+        if (k in c.player.globalVars) return c.player.globalVars[k];
+        // Flash 4 variables hold strings; an unset one is "" and reads as 0 in
+        // arithmetic and comparisons, which Flash 4 scripts rely on.
+        return c.player.flash4 ? 0 : undefined;
+      },
+      set: function (_, name, value) { assign(c, name, value); return true; }
+    });
+  }
+
+  /* ---------- player ---------- */
+
+  function Player(canvas, scene) {
+    this.canvas = canvas;
+    this.scene = scene;
+    this.ctx = canvas.getContext("2d");
+    this.paths = {};
+    this.queue = [];
+    this.mouse = { x: 0, y: 0, down: false };
+    this.drag = null;
+    this.keys = new Set();
+    this.globalVars = Object.create(null);
+    this.ci = (scene.version || 6) < 7;
+    this.flash4 = (scene.version || 6) <= 4;
+    this.globals = makeGlobals(this);
+    this.globalKeys = Object.create(null);
+    var gks = this.globalKeys, ci = this.ci;
+    Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
+    this.compiled = new Map();
+    this.errors = [];             // script errors, for checking a conversion
+    this.start = performance.now();
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(scene.width * dpr);
+    canvas.height = Math.round(scene.height * dpr);
+    // Shown at its Flash size, scaled down (keeping its shape) where the page is narrower.
+    canvas.style.width = scene.width + "px";
+    canvas.style.maxWidth = "100%";
+    canvas.style.height = "auto";
+    canvas.style.aspectRatio = scene.width + " / " + scene.height;
+    this.dpr = dpr;
+    this.reset();
+  }
+
+  Player.prototype.reset = function () {
+    this.queue = [];
+    this.globalVars = Object.create(null);
+    this.root = new Clip(this, "root", null);
+    this.root.name = "_level0";
+    this.root.enterFirstFrame();
+    this.flush();
+  };
+
+  Player.prototype.compile = function (src) {
+    var fn = this.compiled.get(src);
+    if (!fn) {
+      try {
+        // Not strict: `with` gives scripts Flash's scope rules.
+        fn = new Function("__with", "with (__with) {\n" + src + "\n}");
+      } catch (e) {
+        console.error("ActionScript did not compile:", e.message, "\n" + src);
+        this.errors.push("compile: " + e.message);
+        fn = function () {};
+      }
+      this.compiled.set(src, fn);
+    }
+    return fn;
+  };
+
+  Player.prototype.compileEvents = function (events) {
+    var out = {}, self = this;
+    Object.keys(events).forEach(function (k) { out[k] = self.compile(events[k]); });
+    return out;
+  };
+
+  Player.prototype.run = function (clip, fn) {
+    if (typeof fn === "string") fn = this.compile(fn);
+    try {
+      fn.call(clip.as, clip.scope);
+    } catch (e) {
+      this.reportError(clip, e);
+    }
+  };
+
+  Player.prototype.call = function (clip, fn) {
+    try { fn.call(clip.as); } catch (e) { this.reportError(clip, e); }
+  };
+
+  Player.prototype.reportError = function (clip, e) {
+    console.error("ActionScript error in " + clip.target() + ":", e);
+    if (this.errors.length < 50) this.errors.push(String((e && e.message) || e));
+  };
+
+  // Run queued load events and frame scripts, including ones they queue.
+  Player.prototype.flush = function () {
+    var guard = 0;
+    while (this.queue.length && guard++ < 100000) {
+      var item = this.queue.shift();
+      if (item.clip.removed) continue;
+      if (item.event) {
+        if (item.clip.events && item.clip.events[item.event]) this.run(item.clip, item.clip.events[item.event]);
+        var h = item.clip.vars[key(item.clip, "on" + item.event.charAt(0).toUpperCase() + item.event.slice(1))];
+        if (typeof h === "function") this.call(item.clip, h);
+      } else {
+        this.run(item.clip, item.src);
+      }
+    }
+  };
+
+  // Clips created during this tick skip their first enterFrame.
+  Player.prototype.tick = function () {
+    var before = new Set();
+    (function collect(c) { before.add(c); c.list.forEach(collect); })(this.root);
+    this.root.advance();
+    var fresh = new Set();
+    (function collect(c) { if (!before.has(c)) fresh.add(c); c.list.forEach(collect); })(this.root);
+    this.flush();
+    this.root.dispatch("enterFrame", fresh);
+    this.flush();
+    if (this.drag) this.updateDrag();
+  };
+
+  Player.prototype.frameIndex = function (clip, f) {
+    if (typeof f === "number" || /^\d+$/.test(String(f))) return Number(f) - 1;
+    var labels = this.scene.labels && this.scene.labels[String(clip.id)];
+    if (labels && String(f) in labels) return labels[String(f)];
+    return clip.frame;
+  };
+
+  Player.prototype.resolve = function (from, t) {
+    if (t && typeof t === "object") return unwrap(t);
+    if (t === undefined || t === null || t === "") return from;
+    var s = String(t), c = from;
+    if (s.charAt(0) === "/") { c = from.root(); s = s.slice(1); }
+    // Flash 4 slash paths ("../follow", "/menu/item") or dot paths ("_parent.circle")
+    var parts = s.indexOf("/") >= 0 || s === ".." ? s.split(":")[0].split("/") : s.split(".");
+    for (var i = 0; i < parts.length && c; i++) {
+      var p = parts[i], pl = p.toLowerCase();
+      if (!p || pl === "this") continue;
+      if (p === "..") c = c.parent;
+      else if (pl === "_root" || pl === "_level0") c = c.root();
+      else if (pl === "_parent") c = c.parent;
+      else c = c.childByName(p);
+    }
+    return c || null;
+  };
+
+  Player.prototype.duplicate = function (src, name, depth) {
+    var p = src.parent;
+    if (!p) return undefined;
+    var c = p.newChild(src.id, Number(depth) + DYNAMIC_DEPTH);
+    c.name = String(name);
+    c.m = src.m.slice();
+    c.cx = src.cx;
+    c.events = src.events;         // duplicates keep onClipEvent handlers
+    c.transformScripted = true;
+    if (src.drawing) c.drawing = src.drawing.slice();
+    p.addChild(c);
+    return c.as;
+  };
+
+  Player.prototype.remove = function (c) {
+    if (!c || !c.parent || c.depth < DYNAMIC_DEPTH) return; // only script-created clips can go
+    c.unload();
+    c.parent.list.delete(c.depth);
+  };
+
+  Player.prototype.startDrag = function (c, lock, l, t, r, b) {
+    var w = this.mouse, pm = c.parent ? c.parent.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var p = invertPoint(pm, w.x, w.y);
+    this.drag = {
+      clip: c, dx: lock ? 0 : c.m[4] - p.x, dy: lock ? 0 : c.m[5] - p.y,
+      rect: l === undefined ? null : [+l, +t, +r, +b]
+    };
+    this.updateDrag();
+  };
+
+  Player.prototype.updateDrag = function () {
+    var d = this.drag, c = d.clip;
+    if (c.removed) { this.drag = null; return; }
+    var pm = c.parent ? c.parent.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var p = invertPoint(pm, this.mouse.x, this.mouse.y);
+    var x = p.x + d.dx, y = p.y + d.dy;
+    if (d.rect) { x = Math.max(d.rect[0], Math.min(d.rect[2], x)); y = Math.max(d.rect[1], Math.min(d.rect[3], y)); }
+    c.m = c.m.slice(); c.m[4] = x; c.m[5] = y; c.transformScripted = true;
+  };
+
+  /* bounds (for _width, hitTest...) from shape bounds data */
+
+  Player.prototype.boundsIn = function (clip, space) {
+    var target = space ? space.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var tinv = function (x, y) { return invertPoint(target, x, y); };
+    var box = null, self = this;
+    (function walk(c) {
+      var wm = c.worldMatrix();
+      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      if (b) {
+        [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
+          var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
+          var q = tinv(gx, gy);
+          if (!box) box = { xMin: q.x, xMax: q.x, yMin: q.y, yMax: q.y };
+          else {
+            box.xMin = Math.min(box.xMin, q.x); box.xMax = Math.max(box.xMax, q.x);
+            box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
+          }
+        });
+      }
+      c.list.forEach(walk);
+    })(clip);
+    return box;
+  };
+
+  /* rendering */
+
+  Player.prototype.path = function (shapeId, i, d) {
+    var key = shapeId + ":" + i;
+    return this.paths[key] || (this.paths[key] = new Path2D(d));
+  };
+
+  Player.prototype.drawClip = function (clip, cx) {
+    var ctx = this.ctx, self = this;
+    if (clip.drawing) this.drawCommands(clip.drawing, cx);
+    var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
+    depths.forEach(function (depth) {
+      var c = clip.list.get(depth), m = c.m;
+      if (!c.visible) return;
+      var ccx = concatCx(c.cx, cx);
+      ctx.save();
+      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      if (c.shape) self.drawShape(c.id, c.shape, ccx);
+      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+      self.drawClip(c, ccx);
+      ctx.restore();
+    });
+  };
+
+  Player.prototype.drawShape = function (id, shape, cx) {
+    for (var i = 0; i < shape.length; i++) this.drawPath(shape[i], this.path(id, i, shape[i].d), cx);
+  };
+
+  // A shape tween: both outlines have the same commands, so blend their numbers.
+  var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.drawMorph = function (id, morph, t, cx) {
+    for (var i = 0; i < morph.length; i++) {
+      var p = morph[i], k = "m" + id + ":" + i;
+      var ends = this.paths[k] || (this.paths[k] = {
+        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+      });
+      var d = ends.parts[0];
+      for (var j = 0; j < ends.a.length; j++) {
+        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+      }
+      var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
+      var mixRgb = function (v) {
+        if (!v) return v;
+        var x = hexToRgb(v[0]), y = hexToRgb(v[1]);
+        return [0, 1, 2].map(function (n) { return x[n] + (y[n] - x[n]) * t; });
+      };
+      this.drawPath({
+        fill: mixRgb(p.fill), fillAlpha: mix(p.fillAlpha), evenodd: p.evenodd,
+        stroke: mixRgb(p.stroke), strokeAlpha: mix(p.strokeAlpha), width: mix(p.width),
+        cap: p.cap, join: p.join, hairline: p.hairline,
+      }, new Path2D(d), cx);
+    }
+  };
+
+  Player.prototype.drawPath = function (p, path, cx) {
+    var ctx = this.ctx;
+    {
+      if (p.fill) {
+        ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
+        ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+      }
+      if (p.stroke) {
+        ctx.strokeStyle = colour(p.stroke, p.strokeAlpha, cx);
+        ctx.lineCap = p.cap;
+        ctx.lineJoin = p.join;
+        if (p.hairline) {
+          // 1 device pixel regardless of the clip's scale: stroke the transformed path untransformed
+          var moved = new Path2D();
+          moved.addPath(path, ctx.getTransform());
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.lineWidth = this.dpr;
+          ctx.stroke(moved);
+          ctx.restore();
+        } else {
+          ctx.lineWidth = p.width;
+          ctx.stroke(path);
+        }
+      }
+    }
+  };
+
+  // Drawing API: strokes are drawn as they go, fills close on endFill.
+  Player.prototype.drawCommands = function (cmds, cx) {
+    var ctx = this.ctx, stroke = null, fill = null, fillPath = null, line = null;
+    var x = 0, y = 0;
+    function flushLine() { if (line && stroke) { applyStroke(); ctx.stroke(line); } line = null; }
+    function applyStroke() {
+      ctx.strokeStyle = colour(stroke.rgb, stroke.a, cx);
+      ctx.lineWidth = Math.max(stroke.w, 1);
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+    }
+    function endFill() {
+      if (fill && fillPath) { ctx.fillStyle = colour(fill.rgb, fill.a, cx); ctx.fill(fillPath, "evenodd"); }
+      fill = null; fillPath = null;
+    }
+    for (var i = 0; i < cmds.length; i++) {
+      var k = cmds[i];
+      switch (k[0]) {
+        case "style":
+          flushLine();
+          stroke = k[1] === undefined || k[1] === null ? null
+            : { w: +k[1] || 0, rgb: numToRgb(k[2]), a: k[3] === undefined ? 1 : k[3] / 100 };
+          break;
+        case "fill": endFill(); fill = { rgb: numToRgb(k[1]), a: k[2] === undefined ? 1 : k[2] / 100 }; fillPath = new Path2D(); fillPath.moveTo(x, y); break;
+        case "end": flushLine(); endFill(); break;
+        case "M": flushLine(); x = k[1]; y = k[2]; if (fillPath) fillPath.moveTo(x, y); break;
+        case "L": case "Q":
+          if (!line) { line = new Path2D(); line.moveTo(x, y); }
+          if (k[0] === "L") { line.lineTo(k[1], k[2]); if (fillPath) fillPath.lineTo(k[1], k[2]); x = k[1]; y = k[2]; }
+          else { line.quadraticCurveTo(k[1], k[2], k[3], k[4]); if (fillPath) fillPath.quadraticCurveTo(k[1], k[2], k[3], k[4]); x = k[3]; y = k[4]; }
+          break;
+      }
+    }
+    endFill(); flushLine();
+  };
+
+  Player.prototype.render = function () {
+    var ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.fillStyle = this.scene.bg;
+    ctx.fillRect(0, 0, this.scene.width, this.scene.height);
+    this.drawClip(this.root, null);
+  };
+
+  /* ---------- Flash global functions and objects ---------- */
+
+  function makeGlobals(player) {
+    // Functions marked __clipFn receive the calling clip first.
+    function clipFn(fn) { fn.__clipFn = true; return fn; }
+    function onTarget(name) {
+      return clipFn(function (c) {
+        var args = Array.from(arguments).slice(1);
+        return METHODS[name].apply(null, [c].concat(args));
+      });
+    }
+    var Key = {
+      BACKSPACE: 8, TAB: 9, ENTER: 13, SHIFT: 16, CONTROL: 17, CAPSLOCK: 20, ESCAPE: 27, SPACE: 32,
+      PGUP: 33, PGDN: 34, END: 35, HOME: 36, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, INSERT: 45, DELETEKEY: 46,
+      isDown: function (k) { return player.keys.has(k); },
+      getCode: function () { return player.lastKey || 0; },
+      getAscii: function () { return player.lastAscii || 0; }
+    };
+    return {
+      // Flash 6 and earlier: Number(undefined) is 0, not NaN
+      Math: Math, Number: player.ci ? function (v) { return v == null ? 0 : Number(v); } : Number, String: String, Boolean: Boolean, Array: Array, Object: Object,
+      Date: Date, Function: Function, NaN: NaN, Infinity: Infinity, undefined: undefined,
+      parseInt: parseInt, parseFloat: parseFloat, isNaN: isNaN, isFinite: isFinite,
+      escape: escape, unescape: unescape,
+      setInterval: setInterval.bind(window), clearInterval: clearInterval.bind(window),
+      Key: Key,
+      Mouse: { hide: function () { player.canvas.style.cursor = "none"; }, show: function () { player.canvas.style.cursor = ""; } },
+      Stage: { get width() { return player.scene.width; }, get height() { return player.scene.height; }, scaleMode: "showAll", align: "" },
+      _global: player.globalVars,
+      trace: function (v) { console.log("[trace]", v); },
+      random: function (n) { return Math.floor(Math.random() * n); },
+      int: function (n) { return Math.trunc(Number(n)) || 0; },
+      getTimer: function () { return Math.round(performance.now() - player.start); },
+      chr: function (n) { return String.fromCharCode(n); },
+      ord: function (s) { return String(s).charCodeAt(0); },
+      length: function (s) { return String(s).length; },
+      substring: function (s, i, n) { return String(s).substr(i - 1, n); },
+      mbchr: function (n) { return String.fromCharCode(n); },
+      mbord: function (s) { return String(s).charCodeAt(0); },
+      mblength: function (s) { return String(s).length; },
+      mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
+      getURL: function (url, win) { window.open(url, win || "_self"); },
+      fscommand: function () {},
+      play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
+      gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
+      stopDrag: clipFn(function () { player.drag = null; }),
+      startDrag: clipFn(function (c, t, lock, l, tp, r, b) {
+        var o = player.resolve(c, t); if (o) player.startDrag(o, lock, l, tp, r, b);
+      }),
+      duplicateMovieClip: clipFn(function (c, t, name, depth) {
+        var o = player.resolve(c, t); return o ? player.duplicate(o, name, depth) : undefined;
+      }),
+      removeMovieClip: clipFn(function (c, t) { player.remove(player.resolve(c, t)); }),
+      setProperty: clipFn(function (c, t, name, v) {
+        var o = player.resolve(c, t), p = o && prop(o, name); if (p && p.set) p.set(o, v);
+      }),
+      getProperty: clipFn(function (c, t, name) {
+        var o = player.resolve(c, t), p = o && prop(o, name); return p ? p.get(o) : undefined;
+      }),
+      eval: clipFn(function (c, s) {
+        s = String(s);
+        var dot = Math.max(s.lastIndexOf("."), s.lastIndexOf(":"));
+        if (dot < 0) {
+          var r = lookup(c, s); if (r) return r.v;
+          var o = player.resolve(c, s); return o ? o.as : undefined;
+        }
+        var owner = player.resolve(c, s.slice(0, dot)); if (!owner) return undefined;
+        var r2 = lookup(owner, s.slice(dot + 1)); return r2 ? r2.v : undefined;
+      }),
+      // Flash 4 set("path:name", value): set a variable, optionally on another clip
+      set: clipFn(function (c, name, v) {
+        var s = String(name), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+        var owner = at < 0 ? c : player.resolve(c, s.slice(0, at) || "/");
+        if (owner) assign(owner, at < 0 ? s : s.slice(at + 1), v);
+      }),
+      targetPath: function (t) { var o = unwrap(t); return o ? o.target() : ""; },
+      // Flash 4 call("path:frame"): run that frame's scripts without going there
+      call: clipFn(function (c, f) {
+        var s = String(f), at = s.lastIndexOf(":");
+        var owner = at < 0 ? c : player.resolve(c, s.slice(0, at) || "/");
+        if (!owner || !owner.frames) return;
+        var i = player.frameIndex(owner, at < 0 ? s : s.slice(at + 1));
+        (owner.frames[i] || []).forEach(function (op) { if (op.op === "script") player.run(owner, op.src); });
+      }),
+      __scope: clipFn(function (c, t) { var o = player.resolve(c, t); return o ? o.scope : c.scope; }),
+      updateAfterEvent: function () {},
+      toggleHighQuality: function () {},
+      stopAllSounds: function () {},
+      loadMovie: function () { console.warn("loadMovie not supported"); },
+      loadVariables: function () { console.warn("loadVariables not supported"); },
+      unloadMovie: function () {}
+    };
+  }
+
+  /* ---------- input ---------- */
+
+  function hookInput(player) {
+    var canvas = player.canvas;
+    function pos(e) {
+      var r = canvas.getBoundingClientRect();
+      player.mouse.x = (e.clientX - r.left) * player.scene.width / r.width;
+      player.mouse.y = (e.clientY - r.top) * player.scene.height / r.height;
+    }
+    window.addEventListener("mousemove", function (e) {
+      pos(e);
+      if (player.drag) player.updateDrag();
+      player.root.dispatch("mouseMove"); player.flush();
+    });
+    canvas.addEventListener("mousedown", function (e) {
+      pos(e); player.mouse.down = true;
+      player.root.dispatch("mouseDown"); player.flush();
+    });
+    window.addEventListener("mouseup", function (e) {
+      pos(e); player.mouse.down = false;
+      player.root.dispatch("mouseUp"); player.flush();
+    });
+    window.addEventListener("keydown", function (e) {
+      player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
+      player.root.dispatch("keyDown"); player.flush();
+    });
+    window.addEventListener("keyup", function (e) {
+      player.keys.delete(e.keyCode);
+      player.root.dispatch("keyUp"); player.flush();
+    });
+  }
+
+  function play(canvas, scene) {
+    var player = new Player(canvas, scene);
+    var step = 1000 / scene.fps, last = performance.now(), acc = 0, paused = false;
+    if (scene.warnings && scene.warnings.length) {
+      console.warn("[" + scene.name + "] not yet supported:\n  " + scene.warnings.join("\n  "));
+    }
+    hookInput(player);
+    player.render();
+    function frame(now) {
+      if (!paused) {
+        acc += Math.min(now - last, 250);
+        while (acc >= step) { player.tick(); acc -= step; }
+        player.render();
+      }
+      last = now;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return {
+      player: player,
+      errors: player.errors,
+      get root() { return player.root.as; },
+      pause: function () { paused = true; },
+      resume: function () { paused = false; },
+      gotoFrame: function (n) { // n ticks from a fresh start, for comparisons
+        paused = true;
+        player.reset();
+        for (var i = 1; i < n; i++) player.tick();
+        player.render();
+      }
+    };
+  }
+
+  return { play: play };
+})();
+
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"golden_ratio6","version":5,"width":600.0,"height":600.0,"fps":32.0,"bg":"#ffffff","shapes":{"1":[{"d":"M3.5 -3.5 Q5.0 -2.05 5.0 0.0 5.0 2.05 3.5 3.5 2.05 5.0 0.0 5.0 -2.05 5.0 -3.5 3.5 -5.0 2.05 -5.0 0.0 -5.0 -2.05 -3.5 -3.5 -2.05 -5.0 0.0 -5.0 2.05 -5.0 3.5 -3.5","fill":"#046494","fillAlpha":0.3019608,"evenodd":true},{"d":"M3.5 -3.5 Q5.0 -2.05 5.0 0.0 5.0 2.05 3.5 3.5 2.05 5.0 0.0 5.0 -2.05 5.0 -3.5 3.5 -5.0 2.05 -5.0 0.0 -5.0 -2.05 -3.5 -3.5 -2.05 -5.0 0.0 -5.0 2.05 -5.0 3.5 -3.5 Z","stroke":"#046494","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}]},"morphs":{},"bounds":{"1":[-5.0,-5.0,5.0,5.0]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"3":[[{"op":"place","depth":1,"id":2,"m":[0.5,0,0,0.5,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.50190735,0,0,0.50190735,0.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5037842,0,0,0.5037842,0.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.50567627,0,0,0.50567627,0.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5075531,0,0,0.5075531,1.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.50946045,0,0,0.50946045,1.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5113373,0,0,0.5113373,1.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.51322937,0,0,0.51322937,2.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5151062,0,0,0.5151062,2.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.51701355,0,0,0.51701355,2.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5188904,0,0,0.5188904,2.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5207825,0,0,0.5207825,3.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5226593,0,0,0.5226593,3.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.52456665,0,0,0.52456665,3.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.52645874,0,0,0.52645874,3.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5283356,0,0,0.5283356,4.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5302429,0,0,0.5302429,4.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.53211975,0,0,0.53211975,4.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.53401184,0,0,0.53401184,5.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5358887,0,0,0.5358887,5.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.537796,0,0,0.537796,5.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.53967285,0,0,0.53967285,5.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.54156494,0,0,0.54156494,6.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5434418,0,0,0.5434418,6.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5453491,0,0,0.5453491,6.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.54722595,0,0,0.54722595,7.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.54911804,0,0,0.54911804,7.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5510254,0,0,0.5510254,7.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5529022,0,0,0.5529022,7.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5547943,0,0,0.5547943,8.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.55667114,0,0,0.55667114,8.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5585785,0,0,0.5585785,8.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5604553,0,0,0.5604553,9.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5623474,0,0,0.5623474,9.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.56422424,0,0,0.56422424,9.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5661316,0,0,0.5661316,9.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5680084,0,0,0.5680084,10.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5699005,0,0,0.5699005,10.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.57177734,0,0,0.57177734,10.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5736847,0,0,0.5736847,11.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5755768,0,0,0.5755768,11.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5774536,0,0,0.5774536,11.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.57936096,0,0,0.57936096,11.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5812378,0,0,0.5812378,12.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5831299,0,0,0.5831299,12.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5850067,0,0,0.5850067,12.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.58691406,0,0,0.58691406,13.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5887909,0,0,0.5887909,13.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.590683,0,0,0.590683,13.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5925598,0,0,0.5925598,13.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.59446716,0,0,0.59446716,14.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.596344,0,0,0.596344,14.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.5982361,0,0,0.5982361,14.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.60014343,0,0,0.60014343,14.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.60202026,0,0,0.60202026,15.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.60391235,0,0,0.60391235,15.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6057892,0,0,0.6057892,15.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.60769653,0,0,0.60769653,16.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.60957336,0,0,0.60957336,16.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.61146545,0,0,0.61146545,16.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6133423,0,0,0.6133423,16.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.61524963,0,0,0.61524963,17.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.61712646,0,0,0.61712646,17.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.61901855,0,0,0.61901855,17.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6208954,0,0,0.6208954,18.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.62280273,0,0,0.62280273,18.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6246948,0,0,0.6246948,18.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.62657166,0,0,0.62657166,18.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.628479,0,0,0.628479,19.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.63035583,0,0,0.63035583,19.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6322479,0,0,0.6322479,19.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.63412476,0,0,0.63412476,20.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6360321,0,0,0.6360321,20.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.63790894,0,0,0.63790894,20.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.639801,0,0,0.639801,20.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.64167786,0,0,0.64167786,21.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6435852,0,0,0.6435852,21.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6454773,0,0,0.6454773,21.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6473541,0,0,0.6473541,22.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6492615,0,0,0.6492615,22.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6511383,0,0,0.6511383,22.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6530304,0,0,0.6530304,22.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6549072,0,0,0.6549072,23.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6568146,0,0,0.6568146,23.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6586914,0,0,0.6586914,23.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6605835,0,0,0.6605835,24.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6624603,0,0,0.6624603,24.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6643677,0,0,0.6643677,24.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6662445,0,0,0.6662445,24.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6681366,0,0,0.6681366,25.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.67004395,0,0,0.67004395,25.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6719208,0,0,0.6719208,25.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.67381287,0,0,0.67381287,25.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6756897,0,0,0.6756897,26.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.67759705,0,0,0.67759705,26.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6794739,0,0,0.6794739,26.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.68136597,0,0,0.68136597,27.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6832428,0,0,0.6832428,27.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.68515015,0,0,0.68515015,27.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.687027,0,0,0.687027,27.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.68891907,0,0,0.68891907,28.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6907959,0,0,0.6907959,28.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.69270325,0,0,0.69270325,28.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.69459534,0,0,0.69459534,29.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.69647217,0,0,0.69647217,29.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.6983795,0,0,0.6983795,29.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.70025635,0,0,0.70025635,29.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.70214844,0,0,0.70214844,30.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.70402527,0,0,0.70402527,30.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7059326,0,0,0.7059326,30.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.70780945,0,0,0.70780945,31.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.70970154,0,0,0.70970154,31.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.71157837,0,0,0.71157837,31.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7134857,0,0,0.7134857,31.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.71536255,0,0,0.71536255,32.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.71725464,0,0,0.71725464,32.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.719162,0,0,0.719162,32.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7210388,0,0,0.7210388,33.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7229309,0,0,0.7229309,33.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.72480774,0,0,0.72480774,33.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7267151,0,0,0.7267151,33.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7285919,0,0,0.7285919,34.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.730484,0,0,0.730484,34.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.73236084,0,0,0.73236084,34.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7342682,0,0,0.7342682,35.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.736145,0,0,0.736145,35.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7380371,0,0,0.7380371,35.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.73991394,0,0,0.73991394,35.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7418213,0,0,0.7418213,36.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7437134,0,0,0.7437134,36.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7455902,0,0,0.7455902,36.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.74749756,0,0,0.74749756,36.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7493744,0,0,0.7493744,37.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7512665,0,0,0.7512665,37.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7531433,0,0,0.7531433,37.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.75505066,0,0,0.75505066,38.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7569275,0,0,0.7569275,38.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7588196,0,0,0.7588196,38.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7606964,0,0,0.7606964,38.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.76260376,0,0,0.76260376,39.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7644806,0,0,0.7644806,39.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7663727,0,0,0.7663727,39.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.76828,0,0,0.76828,40.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.77015686,0,0,0.77015686,40.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.77204895,0,0,0.77204895,40.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7739258,0,0,0.7739258,40.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.77583313,0,0,0.77583313,41.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.77770996,0,0,0.77770996,41.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.77960205,0,0,0.77960205,41.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7814789,0,0,0.7814789,42.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.78338623,0,0,0.78338623,42.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.78526306,0,0,0.78526306,42.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.78715515,0,0,0.78715515,42.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.789032,0,0,0.789032,43.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.79093933,0,0,0.79093933,43.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7928314,0,0,0.7928314,43.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.79470825,0,0,0.79470825,44.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.7966156,0,0,0.7966156,44.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.79849243,0,0,0.79849243,44.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8003845,0,0,0.8003845,44.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.80226135,0,0,0.80226135,45.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8041687,0,0,0.8041687,45.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.80604553,0,0,0.80604553,45.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8079376,0,0,0.8079376,46.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.80981445,0,0,0.80981445,46.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8117218,0,0,0.8117218,46.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.81359863,0,0,0.81359863,46.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8154907,0,0,0.8154907,47.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8173981,0,0,0.8173981,47.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8192749,0,0,0.8192749,47.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.821167,0,0,0.821167,47.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8230438,0,0,0.8230438,48.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8249512,0,0,0.8249512,48.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.826828,0,0,0.826828,48.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8287201,0,0,0.8287201,49.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8305969,0,0,0.8305969,49.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8325043,0,0,0.8325043,49.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8343811,0,0,0.8343811,49.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8362732,0,0,0.8362732,50.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.83815,0,0,0.83815,50.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8400574,0,0,0.8400574,50.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.84194946,0,0,0.84194946,51.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8438263,0,0,0.8438263,51.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.84573364,0,0,0.84573364,51.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8476105,0,0,0.8476105,51.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.84950256,0,0,0.84950256,52.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8513794,0,0,0.8513794,52.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.85328674,0,0,0.85328674,52.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8551636,0,0,0.8551636,53.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.85705566,0,0,0.85705566,53.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8589325,0,0,0.8589325,53.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.86083984,0,0,0.86083984,53.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8627167,0,0,0.8627167,54.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.86460876,0,0,0.86460876,54.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8665161,0,0,0.8665161,54.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.86839294,0,0,0.86839294,55.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.87028503,0,0,0.87028503,55.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.87216187,0,0,0.87216187,55.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8740692,0,0,0.8740692,55.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.87594604,0,0,0.87594604,56.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.87783813,0,0,0.87783813,56.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.87971497,0,0,0.87971497,56.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8816223,0,0,0.8816223,57.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.88349915,0,0,0.88349915,57.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.88539124,0,0,0.88539124,57.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8872986,0,0,0.8872986,57.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8891754,0,0,0.8891754,58.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8910675,0,0,0.8910675,58.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.89294434,0,0,0.89294434,58.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8948517,0,0,0.8948517,58.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8967285,0,0,0.8967285,59.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.8986206,0,0,0.8986206,59.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.90049744,0,0,0.90049744,59.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9024048,0,0,0.9024048,60.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9042816,0,0,0.9042816,60.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9061737,0,0,0.9061737,60.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.90805054,0,0,0.90805054,60.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9099579,0,0,0.9099579,61.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.91185,0,0,0.91185,61.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9137268,0,0,0.9137268,61.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.91563416,0,0,0.91563416,62.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.917511,0,0,0.917511,62.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9194031,0,0,0.9194031,62.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9212799,0,0,0.9212799,62.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.92318726,0,0,0.92318726,63.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9250641,0,0,0.9250641,63.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9269562,0,0,0.9269562,63.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.928833,0,0,0.928833,64.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.93074036,0,0,0.93074036,64.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9326172,0,0,0.9326172,64.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9345093,0,0,0.9345093,64.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9364166,0,0,0.9364166,65.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.93829346,0,0,0.93829346,65.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.94018555,0,0,0.94018555,65.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9420624,0,0,0.9420624,66.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9439697,0,0,0.9439697,66.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.94584656,0,0,0.94584656,66.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.94773865,0,0,0.94773865,66.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9496155,0,0,0.9496155,67.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9515228,0,0,0.9515228,67.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.95339966,0,0,0.95339966,67.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.95529175,0,0,0.95529175,68.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9571686,0,0,0.9571686,68.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9590759,0,0,0.9590759,68.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.960968,0,0,0.960968,68.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.96284485,0,0,0.96284485,69.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9647522,0,0,0.9647522,69.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.966629,0,0,0.966629,69.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9685211,0,0,0.9685211,69.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.97039795,0,0,0.97039795,70.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9723053,0,0,0.9723053,70.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9741821,0,0,0.9741821,70.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9760742,0,0,0.9760742,71.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.97795105,0,0,0.97795105,71.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9798584,0,0,0.9798584,71.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9817352,0,0,0.9817352,71.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9836273,0,0,0.9836273,72.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.98553467,0,0,0.98553467,72.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9874115,0,0,0.9874115,72.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9893036,0,0,0.9893036,73.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9911804,0,0,0.9911804,73.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.99308777,0,0,0.99308777,73.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9949646,0,0,0.9949646,73.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9968567,0,0,0.9968567,74.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[0.9987335,0,0,0.9987335,74.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0006409,0,0,1.0006409,74.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0025177,0,0,1.0025177,75.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0044098,0,0,1.0044098,75.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0062866,0,0,1.0062866,75.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.008194,0,0,1.008194,75.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.010086,0,0,1.010086,76.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0119629,0,0,1.0119629,76.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0138702,0,0,1.0138702,76.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0157471,0,0,1.0157471,77.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0176392,0,0,1.0176392,77.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.019516,0,0,1.019516,77.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0214233,0,0,1.0214233,77.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0233002,0,0,1.0233002,78.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0251923,0,0,1.0251923,78.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0270691,0,0,1.0270691,78.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0289764,0,0,1.0289764,79.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0308533,0,0,1.0308533,79.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0327454,0,0,1.0327454,79.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0346527,0,0,1.0346527,79.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0365295,0,0,1.0365295,80.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0384216,0,0,1.0384216,80.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0402985,0,0,1.0402985,80.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0422058,0,0,1.0422058,80.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0440826,0,0,1.0440826,81.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0459747,0,0,1.0459747,81.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0478516,0,0,1.0478516,81.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0497589,0,0,1.0497589,82.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0516357,0,0,1.0516357,82.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0535278,0,0,1.0535278,82.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0554047,0,0,1.0554047,82.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.057312,0,0,1.057312,83.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0592041,0,0,1.0592041,83.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0610809,0,0,1.0610809,83.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0629883,0,0,1.0629883,84.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0648651,0,0,1.0648651,84.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0667572,0,0,1.0667572,84.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.068634,0,0,1.068634,84.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0705414,0,0,1.0705414,85.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0724182,0,0,1.0724182,85.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0743103,0,0,1.0743103,85.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0761871,0,0,1.0761871,86.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0780945,0,0,1.0780945,86.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0799713,0,0,1.0799713,86.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0818634,0,0,1.0818634,86.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0837708,0,0,1.0837708,87.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0856476,0,0,1.0856476,87.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0875397,0,0,1.0875397,87.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0894165,0,0,1.0894165,88.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0913239,0,0,1.0913239,88.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0932007,0,0,1.0932007,88.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0950928,0,0,1.0950928,88.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.0969696,0,0,1.0969696,89.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.098877,0,0,1.098877,89.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1007538,0,0,1.1007538,89.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1026459,0,0,1.1026459,90.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1045227,0,0,1.1045227,90.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.10643,0,0,1.10643,90.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1083221,0,0,1.1083221,90.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.110199,0,0,1.110199,91.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1121063,0,0,1.1121063,91.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1139832,0,0,1.1139832,91.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1158752,0,0,1.1158752,91.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1177521,0,0,1.1177521,92.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1196594,0,0,1.1196594,92.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1215363,0,0,1.1215363,92.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1234283,0,0,1.1234283,93.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1253052,0,0,1.1253052,93.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1272125,0,0,1.1272125,93.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1291046,0,0,1.1291046,93.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1309814,0,0,1.1309814,94.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1328888,0,0,1.1328888,94.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1347656,0,0,1.1347656,94.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1366577,0,0,1.1366577,95.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1385345,0,0,1.1385345,95.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1404419,0,0,1.1404419,95.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1423187,0,0,1.1423187,95.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1442108,0,0,1.1442108,96.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1460876,0,0,1.1460876,96.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.147995,0,0,1.147995,96.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1498718,0,0,1.1498718,97.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1517639,0,0,1.1517639,97.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1536713,0,0,1.1536713,97.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1555481,0,0,1.1555481,97.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1574402,0,0,1.1574402,98.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.159317,0,0,1.159317,98.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1612244,0,0,1.1612244,98.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1631012,0,0,1.1631012,99.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1649933,0,0,1.1649933,99.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1668701,0,0,1.1668701,99.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1687775,0,0,1.1687775,99.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1706543,0,0,1.1706543,100.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1725464,0,0,1.1725464,100.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1744232,0,0,1.1744232,100.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1763306,0,0,1.1763306,101.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1782227,0,0,1.1782227,101.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1800995,0,0,1.1800995,101.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1820068,0,0,1.1820068,101.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1838837,0,0,1.1838837,102.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1857758,0,0,1.1857758,102.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1876526,0,0,1.1876526,102.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1895599,0,0,1.1895599,102.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1914368,0,0,1.1914368,103.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1933289,0,0,1.1933289,103.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1952057,0,0,1.1952057,103.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.197113,0,0,1.197113,104.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.1989899,0,0,1.1989899,104.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.200882,0,0,1.200882,104.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2027893,0,0,1.2027893,104.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2046661,0,0,1.2046661,105.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2065582,0,0,1.2065582,105.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.208435,0,0,1.208435,105.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2103424,0,0,1.2103424,106.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2122192,0,0,1.2122192,106.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2141113,0,0,1.2141113,106.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2159882,0,0,1.2159882,106.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2178955,0,0,1.2178955,107.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2197723,0,0,1.2197723,107.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2216644,0,0,1.2216644,107.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2235413,0,0,1.2235413,108.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2254486,0,0,1.2254486,108.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2273407,0,0,1.2273407,108.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2292175,0,0,1.2292175,108.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2311249,0,0,1.2311249,109.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2330017,0,0,1.2330017,109.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2348938,0,0,1.2348938,109.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2367706,0,0,1.2367706,110.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.238678,0,0,1.238678,110.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2405548,0,0,1.2405548,110.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2424469,0,0,1.2424469,110.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2443237,0,0,1.2443237,111.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2462311,0,0,1.2462311,111.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2481079,0,0,1.2481079,111.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.25,0,0,1.25,112.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2519073,0,0,1.2519073,112.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2537842,0,0,1.2537842,112.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2556763,0,0,1.2556763,112.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2575531,0,0,1.2575531,113.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2594604,0,0,1.2594604,113.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2613373,0,0,1.2613373,113.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2632294,0,0,1.2632294,114.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2651062,0,0,1.2651062,114.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2670135,0,0,1.2670135,114.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2688904,0,0,1.2688904,114.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2707825,0,0,1.2707825,115.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2726593,0,0,1.2726593,115.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2745667,0,0,1.2745667,115.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2764587,0,0,1.2764587,115.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2783356,0,0,1.2783356,116.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2802429,0,0,1.2802429,116.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2821198,0,0,1.2821198,116.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2840118,0,0,1.2840118,117.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2858887,0,0,1.2858887,117.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.287796,0,0,1.287796,117.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2896729,0,0,1.2896729,117.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.291565,0,0,1.291565,118.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2934418,0,0,1.2934418,118.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.2953491,0,0,1.2953491,118.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.297226,0,0,1.297226,119.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.299118,0,0,1.299118,119.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3010254,0,0,1.3010254,119.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3029022,0,0,1.3029022,119.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3047943,0,0,1.3047943,120.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3066711,0,0,1.3066711,120.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3085785,0,0,1.3085785,120.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3104553,0,0,1.3104553,121.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3123474,0,0,1.3123474,121.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3142242,0,0,1.3142242,121.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3161316,0,0,1.3161316,121.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3180084,0,0,1.3180084,122.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3199005,0,0,1.3199005,122.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3217773,0,0,1.3217773,122.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3236847,0,0,1.3236847,123.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3255768,0,0,1.3255768,123.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3274536,0,0,1.3274536,123.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.329361,0,0,1.329361,123.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3312378,0,0,1.3312378,124.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3331299,0,0,1.3331299,124.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3350067,0,0,1.3350067,124.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3369141,0,0,1.3369141,125.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3387909,0,0,1.3387909,125.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.340683,0,0,1.340683,125.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3425598,0,0,1.3425598,125.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3444672,0,0,1.3444672,126.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.346344,0,0,1.346344,126.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3482361,0,0,1.3482361,126.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3501434,0,0,1.3501434,126.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3520203,0,0,1.3520203,127.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3539124,0,0,1.3539124,127.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3557892,0,0,1.3557892,127.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3576965,0,0,1.3576965,128.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3595734,0,0,1.3595734,128.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3614655,0,0,1.3614655,128.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3633423,0,0,1.3633423,128.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3652496,0,0,1.3652496,129.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3671265,0,0,1.3671265,129.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3690186,0,0,1.3690186,129.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3708954,0,0,1.3708954,130.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3728027,0,0,1.3728027,130.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3746948,0,0,1.3746948,130.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3765717,0,0,1.3765717,130.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.378479,0,0,1.378479,131.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3803558,0,0,1.3803558,131.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3822479,0,0,1.3822479,131.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3841248,0,0,1.3841248,132.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3860321,0,0,1.3860321,132.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3879089,0,0,1.3879089,132.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.389801,0,0,1.389801,132.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3916779,0,0,1.3916779,133.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3935852,0,0,1.3935852,133.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3954773,0,0,1.3954773,133.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3973541,0,0,1.3973541,134.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.3992615,0,0,1.3992615,134.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4011383,0,0,1.4011383,134.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4030304,0,0,1.4030304,134.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4049072,0,0,1.4049072,135.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4068146,0,0,1.4068146,135.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4086914,0,0,1.4086914,135.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4105835,0,0,1.4105835,136.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4124603,0,0,1.4124603,136.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4143677,0,0,1.4143677,136.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4162445,0,0,1.4162445,136.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4181366,0,0,1.4181366,137.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.420044,0,0,1.420044,137.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4219208,0,0,1.4219208,137.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4238129,0,0,1.4238129,137.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4256897,0,0,1.4256897,138.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.427597,0,0,1.427597,138.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4294739,0,0,1.4294739,138.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.431366,0,0,1.431366,139.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4332428,0,0,1.4332428,139.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4351501,0,0,1.4351501,139.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.437027,0,0,1.437027,139.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4389191,0,0,1.4389191,140.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4407959,0,0,1.4407959,140.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4427032,0,0,1.4427032,140.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4445953,0,0,1.4445953,141.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4464722,0,0,1.4464722,141.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4483795,0,0,1.4483795,141.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4502563,0,0,1.4502563,141.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4521484,0,0,1.4521484,142.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4540253,0,0,1.4540253,142.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4559326,0,0,1.4559326,142.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4578094,0,0,1.4578094,143.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4597015,0,0,1.4597015,143.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4615784,0,0,1.4615784,143.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4634857,0,0,1.4634857,143.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4653625,0,0,1.4653625,144.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4672546,0,0,1.4672546,144.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.469162,0,0,1.469162,144.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4710388,0,0,1.4710388,145.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4729309,0,0,1.4729309,145.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4748077,0,0,1.4748077,145.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4767151,0,0,1.4767151,145.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4785919,0,0,1.4785919,146.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.480484,0,0,1.480484,146.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4823608,0,0,1.4823608,146.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4842682,0,0,1.4842682,147.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.486145,0,0,1.486145,147.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4880371,0,0,1.4880371,147.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.489914,0,0,1.489914,147.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4918213,0,0,1.4918213,148.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4937134,0,0,1.4937134,148.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4955902,0,0,1.4955902,148.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4974976,0,0,1.4974976,148.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.4993744,0,0,1.4993744,149.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5012665,0,0,1.5012665,149.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5031433,0,0,1.5031433,149.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5050507,0,0,1.5050507,150.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5069275,0,0,1.5069275,150.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5088196,0,0,1.5088196,150.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5106964,0,0,1.5106964,150.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5126038,0,0,1.5126038,151.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5144806,0,0,1.5144806,151.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5163727,0,0,1.5163727,151.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.51828,0,0,1.51828,152.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5201569,0,0,1.5201569,152.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.522049,0,0,1.522049,152.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5239258,0,0,1.5239258,152.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5258331,0,0,1.5258331,153.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.52771,0,0,1.52771,153.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.529602,0,0,1.529602,153.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5314789,0,0,1.5314789,154.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5333862,0,0,1.5333862,154.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5352631,0,0,1.5352631,154.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5371552,0,0,1.5371552,154.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.539032,0,0,1.539032,155.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5409393,0,0,1.5409393,155.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5428314,0,0,1.5428314,155.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5447083,0,0,1.5447083,156.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5466156,0,0,1.5466156,156.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5484924,0,0,1.5484924,156.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5503845,0,0,1.5503845,156.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5522614,0,0,1.5522614,157.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5541687,0,0,1.5541687,157.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5560455,0,0,1.5560455,157.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5579376,0,0,1.5579376,158.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5598145,0,0,1.5598145,158.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5617218,0,0,1.5617218,158.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5635986,0,0,1.5635986,158.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5654907,0,0,1.5654907,159.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5673981,0,0,1.5673981,159.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5692749,0,0,1.5692749,159.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.571167,0,0,1.571167,159.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5730438,0,0,1.5730438,160.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5749512,0,0,1.5749512,160.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.576828,0,0,1.576828,160.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5787201,0,0,1.5787201,161.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5805969,0,0,1.5805969,161.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5825043,0,0,1.5825043,161.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5843811,0,0,1.5843811,161.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5862732,0,0,1.5862732,162.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.58815,0,0,1.58815,162.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5900574,0,0,1.5900574,162.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5919495,0,0,1.5919495,163.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5938263,0,0,1.5938263,163.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5957336,0,0,1.5957336,163.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5976105,0,0,1.5976105,163.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.5995026,0,0,1.5995026,164.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6013794,0,0,1.6013794,164.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6032867,0,0,1.6032867,164.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6051636,0,0,1.6051636,165.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6070557,0,0,1.6070557,165.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6089325,0,0,1.6089325,165.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6108398,0,0,1.6108398,165.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6127167,0,0,1.6127167,166.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6146088,0,0,1.6146088,166.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6165161,0,0,1.6165161,166.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.618393,0,0,1.618393,167.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.620285,0,0,1.620285,167.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6221619,0,0,1.6221619,167.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6240692,0,0,1.6240692,167.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.625946,0,0,1.625946,168.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6278381,0,0,1.6278381,168.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.629715,0,0,1.629715,168.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6316223,0,0,1.6316223,169.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6334991,0,0,1.6334991,169.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6353912,0,0,1.6353912,169.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6372986,0,0,1.6372986,169.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6391754,0,0,1.6391754,170.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6410675,0,0,1.6410675,170.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6429443,0,0,1.6429443,170.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6448517,0,0,1.6448517,170.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6467285,0,0,1.6467285,171.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6486206,0,0,1.6486206,171.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6504974,0,0,1.6504974,171.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6524048,0,0,1.6524048,172.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6542816,0,0,1.6542816,172.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6561737,0,0,1.6561737,172.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6580505,0,0,1.6580505,172.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6599579,0,0,1.6599579,173.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.66185,0,0,1.66185,173.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6637268,0,0,1.6637268,173.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6656342,0,0,1.6656342,174.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.667511,0,0,1.667511,174.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6694031,0,0,1.6694031,174.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6712799,0,0,1.6712799,174.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6731873,0,0,1.6731873,175.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6750641,0,0,1.6750641,175.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6769562,0,0,1.6769562,175.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.678833,0,0,1.678833,176.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6807404,0,0,1.6807404,176.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6826172,0,0,1.6826172,176.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6845093,0,0,1.6845093,176.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6864166,0,0,1.6864166,177.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6882935,0,0,1.6882935,177.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6901855,0,0,1.6901855,177.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6920624,0,0,1.6920624,178.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6939697,0,0,1.6939697,178.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6958466,0,0,1.6958466,178.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6977386,0,0,1.6977386,178.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.6996155,0,0,1.6996155,179.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7015228,0,0,1.7015228,179.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7033997,0,0,1.7033997,179.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7052917,0,0,1.7052917,180.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7071686,0,0,1.7071686,180.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7090759,0,0,1.7090759,180.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.710968,0,0,1.710968,180.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7128448,0,0,1.7128448,181.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7147522,0,0,1.7147522,181.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.716629,0,0,1.716629,181.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7185211,0,0,1.7185211,181.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.720398,0,0,1.720398,182.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7223053,0,0,1.7223053,182.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7241821,0,0,1.7241821,182.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7260742,0,0,1.7260742,183.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.727951,0,0,1.727951,183.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7298584,0,0,1.7298584,183.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7317352,0,0,1.7317352,183.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7336273,0,0,1.7336273,184.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7355347,0,0,1.7355347,184.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7374115,0,0,1.7374115,184.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7393036,0,0,1.7393036,185.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7411804,0,0,1.7411804,185.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7430878,0,0,1.7430878,185.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7449646,0,0,1.7449646,185.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7468567,0,0,1.7468567,186.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7487335,0,0,1.7487335,186.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7506409,0,0,1.7506409,186.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7525177,0,0,1.7525177,187.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7544098,0,0,1.7544098,187.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7562866,0,0,1.7562866,187.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.758194,0,0,1.758194,187.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.760086,0,0,1.760086,188.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7619629,0,0,1.7619629,188.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7638702,0,0,1.7638702,188.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7657471,0,0,1.7657471,189.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7676392,0,0,1.7676392,189.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.769516,0,0,1.769516,189.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7714233,0,0,1.7714233,189.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7733002,0,0,1.7733002,190.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7751923,0,0,1.7751923,190.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7770691,0,0,1.7770691,190.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7789764,0,0,1.7789764,191.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7808533,0,0,1.7808533,191.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7827454,0,0,1.7827454,191.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7846527,0,0,1.7846527,191.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7865295,0,0,1.7865295,192.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7884216,0,0,1.7884216,192.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7902985,0,0,1.7902985,192.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7922058,0,0,1.7922058,192.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7940826,0,0,1.7940826,193.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7959747,0,0,1.7959747,193.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7978516,0,0,1.7978516,193.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.7997589,0,0,1.7997589,194.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8016357,0,0,1.8016357,194.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8035278,0,0,1.8035278,194.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8054047,0,0,1.8054047,194.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.807312,0,0,1.807312,195.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8092041,0,0,1.8092041,195.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8110809,0,0,1.8110809,195.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8129883,0,0,1.8129883,196.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8148651,0,0,1.8148651,196.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8167572,0,0,1.8167572,196.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.818634,0,0,1.818634,196.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8205414,0,0,1.8205414,197.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8224182,0,0,1.8224182,197.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8243103,0,0,1.8243103,197.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8261871,0,0,1.8261871,198.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8280945,0,0,1.8280945,198.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8299713,0,0,1.8299713,198.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8318634,0,0,1.8318634,198.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8337708,0,0,1.8337708,199.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8356476,0,0,1.8356476,199.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8375397,0,0,1.8375397,199.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8394165,0,0,1.8394165,200.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8413239,0,0,1.8413239,200.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8432007,0,0,1.8432007,200.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8450928,0,0,1.8450928,200.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8469696,0,0,1.8469696,201.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.848877,0,0,1.848877,201.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8507538,0,0,1.8507538,201.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8526459,0,0,1.8526459,202.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8545227,0,0,1.8545227,202.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.85643,0,0,1.85643,202.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8583221,0,0,1.8583221,202.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.860199,0,0,1.860199,203.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8621063,0,0,1.8621063,203.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8639832,0,0,1.8639832,203.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8658752,0,0,1.8658752,203.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8677521,0,0,1.8677521,204.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8696594,0,0,1.8696594,204.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8715363,0,0,1.8715363,204.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8734283,0,0,1.8734283,205.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8753052,0,0,1.8753052,205.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8772125,0,0,1.8772125,205.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8791046,0,0,1.8791046,205.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8809814,0,0,1.8809814,206.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8828888,0,0,1.8828888,206.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8847656,0,0,1.8847656,206.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8866577,0,0,1.8866577,207.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8885345,0,0,1.8885345,207.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8904419,0,0,1.8904419,207.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8923187,0,0,1.8923187,207.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8942108,0,0,1.8942108,208.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8960876,0,0,1.8960876,208.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.897995,0,0,1.897995,208.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.8998718,0,0,1.8998718,209.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9017639,0,0,1.9017639,209.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9036713,0,0,1.9036713,209.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9055481,0,0,1.9055481,209.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9074402,0,0,1.9074402,210.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.909317,0,0,1.909317,210.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9112244,0,0,1.9112244,210.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9131012,0,0,1.9131012,211.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9149933,0,0,1.9149933,211.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9168701,0,0,1.9168701,211.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9187775,0,0,1.9187775,211.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9206543,0,0,1.9206543,212.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9225464,0,0,1.9225464,212.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9244232,0,0,1.9244232,212.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9263306,0,0,1.9263306,213.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9282227,0,0,1.9282227,213.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9300995,0,0,1.9300995,213.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9320068,0,0,1.9320068,213.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9338837,0,0,1.9338837,214.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9357758,0,0,1.9357758,214.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9376526,0,0,1.9376526,214.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9395599,0,0,1.9395599,214.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9414368,0,0,1.9414368,215.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9433289,0,0,1.9433289,215.55,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9452057,0,0,1.9452057,215.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.947113,0,0,1.947113,216.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9489899,0,0,1.9489899,216.4,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.950882,0,0,1.950882,216.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9527893,0,0,1.9527893,216.95,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9546661,0,0,1.9546661,217.25,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9565582,0,0,1.9565582,217.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.958435,0,0,1.958435,217.8,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9603424,0,0,1.9603424,218.1,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9622192,0,0,1.9622192,218.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9641113,0,0,1.9641113,218.65,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9659882,0,0,1.9659882,218.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9678955,0,0,1.9678955,219.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9697723,0,0,1.9697723,219.5,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9716644,0,0,1.9716644,219.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9735413,0,0,1.9735413,220.05,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9754486,0,0,1.9754486,220.35,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9773407,0,0,1.9773407,220.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9792175,0,0,1.9792175,220.9,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9811249,0,0,1.9811249,221.2,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9830017,0,0,1.9830017,221.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9848938,0,0,1.9848938,221.75,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9867706,0,0,1.9867706,222.0,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.988678,0,0,1.988678,222.3,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9905548,0,0,1.9905548,222.6,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9924469,0,0,1.9924469,222.85,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9943237,0,0,1.9943237,223.15,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9962311,0,0,1.9962311,223.45,0.0]}],[{"op":"place","depth":1,"move":true,"m":[1.9981079,0,0,1.9981079,223.7,0.0]}],[{"op":"place","depth":1,"move":true,"m":[2.0,0,0,2.0,224.0,0.0]}],[{"op":"remove","depth":1},{"op":"script","src":"removeMovieClip(_parent[this._name]);"}]],"4":[[]]},"labels":{},"root":[[{"op":"place","depth":1,"id":3,"m":[1,0,0,1,300.0,300.0],"name":"circle"},{"op":"place","depth":3,"id":4,"m":[1,0,0,1,-6.15,-8.15],"events":{"enterFrame":"if(360 < angle)\n   {\n      angle = Number(angle) - 360;\n   }\n   duplicateMovieClip(_parent.circle,\"circle\" + count,16384 + count);\n   angle += step;\n   _parent[\"circle\" + count]._rotation = angle;\n   count = Number(count) + 1;","load":"count = 1;\n   angle = 0;\n   step = 137.5;"}}]],"warnings":[]});
+</script>
+</body>
+</html>

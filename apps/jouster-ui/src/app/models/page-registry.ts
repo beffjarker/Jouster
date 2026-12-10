@@ -31,6 +31,15 @@ export const PAGE_REGISTRY: PageConfig[] = [
     isPublic: true,
   },
   {
+    path: '/old-flash-experiments',
+    title: 'Old Flash Experiments',
+    icon: '💾',
+    description: 'The original 2001–2002 SWFs, running again',
+    showTitleOnPage: true,
+    requiresAuth: false,
+    isPublic: true,
+  },
+  {
     path: '/highlights',
     title: 'Highlights',
     icon: '⭐',

@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sketch00</title>
+<script>if (window.self !== window.top) document.documentElement.classList.add("embedded");</script>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #2c3e50; background: #f5f7fa; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 20px 48px; }
+  header h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  header p { margin: 0; color: #7f8c8d; font-size: .95rem; }
+  .stage { display: flex; justify-content: center; margin: 20px 0; }
+  .stage-frame { padding: 12px; background: #fff; border-radius: 10px; box-shadow: 0 4px 16px rgba(44,62,80,.12);
+    max-width: 100%; box-sizing: border-box; }
+  canvas { display: block; }
+  .notes { margin: 0 0 20px; padding: 12px 16px; background: #fff8e1; border-left: 4px solid #f0b429; border-radius: 6px;
+    font-size: .9rem; }
+  .notes ul { margin: 6px 0 0; padding-left: 20px; }
+  h2 { font-size: 1.2rem; margin: 28px 0 8px; }
+  .lead { color: #7f8c8d; margin: 0 0 14px; font-size: .92rem; }
+  .script { margin: 0 0 16px; background: #1e1e2e; border-radius: 8px; overflow: hidden; }
+  .script h3 { margin: 0; padding: 8px 14px; font: 600 .85rem/1.4 'Segoe UI', sans-serif; color: #cdd6f4;
+    background: #313244; }
+  .script h3 small { color: #9399b2; font-weight: 400; margin-left: 6px; }
+  pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: .85rem/1.5 Consolas, 'Courier New', monospace;
+    color: #cdd6f4; tab-size: 3; }
+  .kw { color: #cba6f7; } .string { color: #a6e3a1; } .number { color: #fab387; }
+  .comment { color: #7f849c; font-style: italic; } .prop { color: #89dceb; }
+  .empty { color: #7f8c8d; font-style: italic; }
+  /* Inside a host page's iframe the host shows the title, so drop ours. */
+  html.embedded, html.embedded body { background: transparent; overflow: hidden; }
+  html.embedded header { display: none; }
+  html.embedded main { padding-top: 0; }
+  html.embedded .stage { margin-top: 0; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>sketch00</h1><p>sketch/sketch00.swf · 640×272 · 120 fps · 1 frame · Flash 6 · 2002-09-29</p></header>
+<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
+
+<h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Movie clip 5 · frame 1<small>DefineSprite_5/frame_1/DoAction.as</small></h3><pre><code>max_x = <span class="number">640</span>;
+max_y = <span class="number">272</span>;
+min_x = <span class="number">0</span>;
+min_y = <span class="number">0</span>;
+leader_x = <span class="prop">_parent</span>.leader.<span class="prop">_x</span>;
+leader_y = <span class="prop">_parent</span>.leader.<span class="prop">_y</span>;
+random_x = random(<span class="number">10</span>) + <span class="number">1</span>;
+random_y = random(<span class="number">10</span>) + <span class="number">1</span>;
+direction_x = random(<span class="number">2</span>);
+direction_y = random(<span class="number">2</span>);
+<span class="kw">if</span>(direction_x == <span class="number">0</span>)
+{
+   newleader_x = leader_x - random_x;
+   <span class="kw">if</span>(newleader_x &lt; min_x)
+   {
+      newleader_x = leader_x + random_x;
+   }
+}
+<span class="kw">else</span>
+{
+   newleader_x = leader_x + random_x;
+   <span class="kw">if</span>(newleader_x &gt; max_x)
+   {
+      newleader_x = leader_x - random_x;
+   }
+}
+<span class="kw">if</span>(direction_y == <span class="number">0</span>)
+{
+   newleader_y = leader_y - random_y;
+   <span class="kw">if</span>(newleader_y &lt; min_y)
+   {
+      newleader_y = leader_y + random_y;
+   }
+}
+<span class="kw">else</span>
+{
+   newleader_y = leader_y + random_y;
+   <span class="kw">if</span>(newleader_y &gt; max_y)
+   {
+      newleader_y = leader_y - random_y;
+   }
+}
+<span class="prop">_parent</span>.leader.<span class="prop">_x</span> = newleader_x;
+<span class="prop">_parent</span>.leader.<span class="prop">_y</span> = newleader_y;
+speed = <span class="number">20</span>;
+leader_x = <span class="prop">_parent</span>.leader.<span class="prop">_x</span>;
+leader_y = <span class="prop">_parent</span>.leader.<span class="prop">_y</span>;
+old_x = <span class="prop">_parent</span>.follower.<span class="prop">_x</span>;
+old_y = <span class="prop">_parent</span>.follower.<span class="prop">_y</span>;
+new_x = leader_x - old_x;
+new_y = leader_y - old_y;
+step_x = new_x / speed;
+step_y = new_y / speed;
+<span class="prop">_parent</span>.follower.<span class="prop">_x</span> = old_x + step_x;
+<span class="prop">_parent</span>.follower.<span class="prop">_y</span> = old_y + step_y;
+linecount++;
+duplicateMovieClip(<span class="prop">_parent</span>.line,<span class="string">&quot;newline&quot;</span> + linecount,<span class="number">16384</span> + linecount);
+<span class="prop">_parent</span>[<span class="string">&quot;newline&quot;</span> + linecount].<span class="prop">_x</span> = leader_x;
+<span class="prop">_parent</span>[<span class="string">&quot;newline&quot;</span> + linecount].<span class="prop">_y</span> = leader_y;
+<span class="prop">_parent</span>[<span class="string">&quot;newline&quot;</span> + linecount].<span class="prop">_xscale</span> = <span class="prop">_parent</span>.follower.<span class="prop">_x</span> - <span class="prop">_parent</span>.leader.<span class="prop">_x</span>;
+<span class="prop">_parent</span>[<span class="string">&quot;newline&quot;</span> + linecount].<span class="prop">_yscale</span> = <span class="prop">_parent</span>.follower.<span class="prop">_y</span> - <span class="prop">_parent</span>.leader.<span class="prop">_y</span>;</code></pre></section><section class="script"><h3>Movie clip 5 · frame 2<small>DefineSprite_5/frame_2/DoAction.as</small></h3><pre><code>max_x = <span class="number">640</span>;
+max_y = <span class="number">272</span>;
+min_x = <span class="number">0</span>;
+min_y = <span class="number">0</span>;
+leader_x = <span class="prop">_parent</span>.leader.<span class="prop">_x</span>;
+leader_y = <span class="prop">_parent</span>.leader.<span class="prop">_y</span>;
+random_x = random(<span class="number">10</span>) + <span class="number">1</span>;
+random_y = random(<span class="number">10</span>) + <span class="number">1</span>;
+direction_x = random(<span class="number">2</span>);
+direction_y = random(<span class="number">2</span>);
+<span class="kw">if</span>(direction_x == <span class="number">0</span>)
+{
+   newleader_x = leader_x - random_x;
+   <span class="kw">if</span>(newleader_x &lt; min_x)
+   {
+      newleader_x = leader_x + random_x;
+   }
+}
+<span class="kw">else</span>
+{
+   newleader_x = leader_x + random_x;
+   <span class="kw">if</span>(newleader_x &gt; max_x)
+   {
+      newleader_x = leader_x - random_x;
+   }
+}
+<span class="kw">if</span>(direction_y == <span class="number">0</span>)
+{
+   newleader_y = leader_y - random_y;
+   <span class="kw">if</span>(newleader_y &lt; min_y)
+   {
+      newleader_y = leader_y + random_y;
+   }
+}
+<span class="kw">else</span>
+{
+   newleader_y = leader_y + random_y;
+   <span class="kw">if</span>(newleader_y &gt; max_y)
+   {
+      newleader_y = leader_y - random_y;
+   }
+}
+<span class="prop">_parent</span>.leader.<span class="prop">_x</span> = newleader_x;
+<span class="prop">_parent</span>.leader.<span class="prop">_y</span> = newleader_y;
+speed = <span class="number">20</span>;
+leader_x = <span class="prop">_parent</span>.leader.<span class="prop">_x</span>;
+leader_y = <span class="prop">_parent</span>.leader.<span class="prop">_y</span>;
+old_x = <span class="prop">_parent</span>.follower.<span class="prop">_x</span>;
+old_y = <span class="prop">_parent</span>.follower.<span class="prop">_y</span>;
+new_x = leader_x - old_x;
+new_y = leader_y - old_y;
+step_x = new_x / speed;
+step_y = new_y / speed;
+<span class="prop">_parent</span>.follower.<span class="prop">_x</span> = old_x + step_x;
+<span class="prop">_parent</span>.follower.<span class="prop">_y</span> = old_y + step_y;
+linecount++;
+duplicateMovieClip(<span class="prop">_parent</span>.line,<span class="string">&quot;newline&quot;</span> + linecount,<span class="number">16384</span> + linecount);
+<span class="prop">_parent</span>[<span class="string">&quot;newline&quot;</span> + linecount].<span class="prop">_x</span> = leader_x;
+<span class="prop">_parent</span>[<span class="string">&quot;newline&quot;</span> + linecount].<span class="prop">_y</span> = leader_y;
+<span class="prop">_parent</span>[<span class="string">&quot;newline&quot;</span> + linecount].<span class="prop">_xscale</span> = <span class="prop">_parent</span>.follower.<span class="prop">_x</span> - <span class="prop">_parent</span>.leader.<span class="prop">_x</span>;
+<span class="prop">_parent</span>[<span class="string">&quot;newline&quot;</span> + linecount].<span class="prop">_yscale</span> = <span class="prop">_parent</span>.follower.<span class="prop">_y</span> - <span class="prop">_parent</span>.leader.<span class="prop">_y</span>;</code></pre></section><section class="script"><h3>Main timeline · frame 1<small>frame_1/DoAction.as</small></h3><pre><code><span class="kw">this</span>.line.<span class="prop">_visible</span> = <span class="number">0</span>;
+stop();</code></pre></section>
+</main>
+<script>
+/* Minimal Flash player for canvas: timeline + ActionScript 1 runtime.
+ *
+ * Plays the JSON scene written by swf2canvas.py: shapes (SVG path strings in
+ * pixels), sprites (movie clips with their own timelines), the root timeline
+ * as display-list operations per frame, and FFDec-decompiled AS1 scripts
+ * (frame actions and onClipEvent handlers) as source strings.
+ *
+ * Scripts run close to verbatim. Each one is compiled with `with (scope)`,
+ * where scope is a Proxy that resolves names the way Flash 5/6 did: the
+ * clip's own variables, then its properties (_x, _rotation...), then its
+ * named children, then Flash's global functions. Assignments to unknown names
+ * become clip variables, as in Flash.
+ *
+ * play() returns a handle for debugging:
+ *   handle.pause(), handle.resume(), handle.gotoFrame(n) (1-based), handle.root
+ */
+var FlashPlayer = (function () {
+  "use strict";
+
+  var DYNAMIC_DEPTH = 16384; // script depth d is stored at d + 16384, as in the Flash player
+  var RAD = Math.PI / 180;
+
+  /* ---------- colour ---------- */
+
+  function hexToRgb(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function concatCx(child, parent) {
+    if (!child) return parent;
+    if (!parent) return child;
+    var mult = [], add = [];
+    for (var i = 0; i < 4; i++) {
+      mult[i] = child.mult[i] * parent.mult[i];
+      add[i] = child.add[i] * parent.mult[i] + parent.add[i];
+    }
+    return { mult: mult, add: add };
+  }
+
+  function colour(rgb, alpha, cx) {
+    var c = typeof rgb === "string" ? hexToRgb(rgb) : rgb.slice(), a = alpha * 255;
+    if (cx) {
+      for (var i = 0; i < 3; i++) c[i] = c[i] * cx.mult[i] + cx.add[i];
+      a = a * cx.mult[3] + cx.add[3];
+    }
+    var cl = function (v) { return Math.max(0, Math.min(255, Math.round(v))); };
+    return "rgba(" + cl(c[0]) + "," + cl(c[1]) + "," + cl(c[2]) + "," + cl(a) / 255 + ")";
+  }
+
+  function numToRgb(n) { n = Number(n) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+
+  /* ---------- matrices ---------- */
+
+  function mul(p, c) { // parent * child
+    return [
+      p[0] * c[0] + p[2] * c[1], p[1] * c[0] + p[3] * c[1],
+      p[0] * c[2] + p[2] * c[3], p[1] * c[2] + p[3] * c[3],
+      p[0] * c[4] + p[2] * c[5] + p[4], p[1] * c[4] + p[3] * c[5] + p[5]
+    ];
+  }
+
+  function invertPoint(m, x, y) {
+    var det = m[0] * m[3] - m[1] * m[2];
+    if (!det) return { x: 0, y: 0 };
+    x -= m[4]; y -= m[5];
+    return { x: (m[3] * x - m[2] * y) / det, y: (-m[1] * x + m[0] * y) / det };
+  }
+
+  /* ---------- display objects ---------- */
+
+  var uid = 0;
+
+  // One class for everything on the display list. Shapes just have no frames.
+  function Clip(player, id, parent) {
+    this.player = player;
+    this.id = id;                      // character id, or null for the root / empty clips
+    this.uid = ++uid;
+    this.parent = parent || null;
+    this.m = [1, 0, 0, 1, 0, 0];
+    this.cx = null;
+    this.visible = true;
+    this.name = "";
+    this.depth = 0;
+    this.vars = Object.create(null);   // ActionScript variables
+    this.events = null;                // onClipEvent handlers {name: fn}
+    this.list = new Map();             // depth -> child Clip
+    this.drawing = null;               // MovieClip drawing API commands
+    this.removed = false;
+    var key = id == null ? null : String(id);
+    this.shape = key && player.scene.shapes[key] || null;
+    this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
+    this.ratio = 0;                    // shape tween position, 0..65535
+    this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
+    this.frame = -1;                   // 0-based current frame
+    this.playing = true;
+    this.placedFrame = -1;             // frame of the parent timeline that placed this, -1 if scripted
+    this.transformScripted = false;    // once a script moves it, the timeline stops doing so
+    this.as = makeFacade(this);
+    this.scope = makeScope(this);
+  }
+
+  Clip.prototype.totalFrames = function () { return this.frames ? this.frames.length : 1; };
+
+  Clip.prototype.root = function () {
+    var c = this;
+    while (c.parent) c = c.parent;
+    return c;
+  };
+
+  Clip.prototype.worldMatrix = function () {
+    var m = this.m, c = this.parent;
+    while (c) { m = mul(c.m, m); c = c.parent; }
+    return m;
+  };
+
+  Clip.prototype.target = function () {
+    if (!this.parent) return "/";
+    var parts = [], c = this;
+    while (c.parent) { parts.unshift(c.name); c = c.parent; }
+    return "/" + parts.join("/");
+  };
+
+  Clip.prototype.childByName = function (name) {
+    var found = null;
+    var want = key(this, name);
+    this.list.forEach(function (c) { if (!found && key(c, c.name) === want) found = c; });
+    return found;
+  };
+
+  /* timeline */
+
+  Clip.prototype.newChild = function (id, depth) {
+    var c = new Clip(this.player, id, this);
+    c.depth = depth;
+    c.name = "instance" + c.uid;
+    return c;
+  };
+
+  // Put a new child on the display list and run its first frame.
+  Clip.prototype.addChild = function (c) {
+    var old = this.list.get(c.depth);
+    if (old) old.unload();
+    this.list.set(c.depth, c);
+    c.enterFirstFrame();
+  };
+
+  Clip.prototype.enterFirstFrame = function () {
+    if (this.frames) this.gotoFrame(0, true);
+    this.player.queue.push({ clip: this, event: "load" });
+  };
+
+  Clip.prototype.unload = function () {
+    this.removed = true;
+    if (this.events && this.events.unload) this.player.run(this, this.events.unload);
+    this.list.forEach(function (c) { c.unload(); });
+  };
+
+  Clip.prototype.applyOps = function (frame, runScripts) {
+    var ops = this.frames[frame];
+    for (var i = 0; i < ops.length; i++) {
+      var op = ops[i];
+      if (op.op === "remove") {
+        var r = this.list.get(op.depth);
+        if (r) { r.unload(); this.list.delete(op.depth); }
+      } else if (op.op === "script") {
+        if (runScripts) this.player.queue.push({ clip: this, src: op.src });
+      } else if (op.op === "place") {
+        var prev = this.list.get(op.depth), c;
+        if (op.move && prev) {
+          c = prev;
+          if (op.id !== undefined && op.id !== prev.id) { // swap the character, keep the rest
+            c = this.newChild(op.id, op.depth);
+            c.m = prev.m; c.cx = prev.cx; c.name = prev.name; c.placedFrame = prev.placedFrame; c.ratio = prev.ratio;
+            prev.unload();
+            this.list.set(op.depth, c);
+            c.enterFirstFrame();
+          }
+        } else if (prev && !op.move && prev.placedFrame === frame && prev.id === op.id) {
+          c = prev; // still the same instance when a timeline loops back to it
+        } else {
+          c = this.newChild(op.id, op.depth);
+          c.placedFrame = frame;
+          if (op.name) c.name = op.name;
+          if (op.events) c.events = this.player.compileEvents(op.events);
+          if (op.m) c.m = op.m;
+          if (op.cx) c.cx = op.cx;
+          if (op.ratio !== undefined) c.ratio = op.ratio;
+          this.addChild(c);
+          continue;
+        }
+        if (op.m && !c.transformScripted) c.m = op.m;
+        if (op.cx && !c.transformScripted) c.cx = op.cx;
+        if (op.ratio !== undefined) c.ratio = op.ratio;
+        if (op.name) c.name = op.name;
+      }
+    }
+  };
+
+  // Jump to a 0-based frame. Going backwards rebuilds the timeline's objects
+  // from frame 0, keeping script-created clips, as the Flash player does.
+  Clip.prototype.gotoFrame = function (target, runScripts) {
+    if (!this.frames) return;
+    target = Math.max(0, Math.min(this.frames.length - 1, target));
+    if (target === this.frame) return;
+    var start = this.frame + 1;
+    if (target < this.frame) {
+      var self = this;
+      Array.from(this.list.keys()).forEach(function (d) {
+        var c = self.list.get(d);
+        if (d < DYNAMIC_DEPTH && c.placedFrame > 0) { c.unload(); self.list.delete(d); }
+      });
+      start = 0;
+    }
+    for (var f = start; f <= target; f++) this.applyOps(f, runScripts && f === target);
+    this.frame = target;
+  };
+
+  // One tick: move this timeline's playhead, then its children's.
+  Clip.prototype.advance = function () {
+    var children = Array.from(this.list.values());
+    if (this.frames && this.playing && this.frames.length > 1) {
+      var next = this.frame + 1 >= this.frames.length ? 0 : this.frame + 1;
+      this.gotoFrame(next, true);
+    }
+    children.forEach(function (c) { if (!c.removed && c.frames) c.advance(); });
+  };
+
+  Clip.prototype.dispatch = function (event, skip) {
+    var children = Array.from(this.list.values());
+    children.forEach(function (c) { if (!c.removed) c.dispatch(event, skip); });
+    if (this.removed || (skip && skip.has(this))) return;
+    if (this.events && this.events[event]) this.player.run(this, this.events[event]);
+    var handler = this.vars[key(this, "on" + event.charAt(0).toUpperCase() + event.slice(1))];
+    if (typeof handler === "function") this.player.call(this, handler);
+  };
+
+  /* properties, as ActionScript sees them */
+
+  Clip.prototype.getProps = function () {
+    var m = this.m;
+    var sx = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
+    var sy = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
+    var rot = Math.atan2(m[1], m[0]);
+    var skew = Math.atan2(-m[2], m[3]) - rot;
+    if (m[0] * m[3] - m[1] * m[2] < 0) sy = -sy;
+    return { sx: sx, sy: sy, rot: rot, skew: skew };
+  };
+
+  Clip.prototype.setProps = function (p) {
+    var r2 = p.rot + p.skew;
+    this.m = [p.sx * Math.cos(p.rot), p.sx * Math.sin(p.rot),
+      -p.sy * Math.sin(r2), p.sy * Math.cos(r2), this.m[4], this.m[5]];
+    this.transformScripted = true;
+  };
+
+  Clip.prototype.localBounds = function () {
+    var b = this.player.boundsOf(this);
+    return b;
+  };
+
+  var PROPS = {
+    _x: { get: function (c) { return c.m[4]; }, set: function (c, v) { c.m = c.m.slice(); c.m[4] = +v || 0; c.transformScripted = true; } },
+    _y: { get: function (c) { return c.m[5]; }, set: function (c, v) { c.m = c.m.slice(); c.m[5] = +v || 0; c.transformScripted = true; } },
+    _rotation: {
+      get: function (c) { return c.getProps().rot / RAD; },
+      set: function (c, v) {
+        var p = c.getProps(); v = ((+v || 0) % 360 + 540) % 360 - 180; p.rot = v * RAD; c.setProps(p);
+      }
+    },
+    _xscale: { get: function (c) { return c.getProps().sx * 100; }, set: function (c, v) { var p = c.getProps(); p.sx = (+v || 0) / 100; c.setProps(p); } },
+    _yscale: { get: function (c) { return c.getProps().sy * 100; }, set: function (c, v) { var p = c.getProps(); p.sy = (+v || 0) / 100; c.setProps(p); } },
+    _alpha: {
+      get: function (c) { return c.cx ? c.cx.mult[3] * 100 : 100; },
+      set: function (c, v) {
+        var cx = c.cx ? { mult: c.cx.mult.slice(), add: c.cx.add.slice() } : { mult: [1, 1, 1, 1], add: [0, 0, 0, 0] };
+        cx.mult[3] = (+v || 0) / 100; c.cx = cx; c.transformScripted = true;
+      }
+    },
+    _visible: { get: function (c) { return c.visible; }, set: function (c, v) { c.visible = !!v; } },
+    _name: { get: function (c) { return c.name; }, set: function (c, v) { c.name = String(v); } },
+    _currentframe: { get: function (c) { return c.frame + 1; } },
+    _totalframes: { get: function (c) { return c.totalFrames(); } },
+    _framesloaded: { get: function (c) { return c.totalFrames(); } },
+    _parent: { get: function (c) { return c.parent ? c.parent.as : undefined; } },
+    _root: { get: function (c) { return c.root().as; } },
+    _level0: { get: function (c) { return c.root().as; } },
+    _target: { get: function (c) { return c.target(); } },
+    _xmouse: { get: function (c) { var w = c.player.mouse; return invertPoint(c.worldMatrix(), w.x, w.y).x; } },
+    _ymouse: { get: function (c) { var w = c.player.mouse; return invertPoint(c.worldMatrix(), w.x, w.y).y; } },
+    _width: {
+      get: function (c) { var b = c.player.boundsIn(c, c.parent); return b ? b.xMax - b.xMin : 0; },
+      set: function (c, v) { var w = PROPS._width.get(c); if (w) PROPS._xscale.set(c, PROPS._xscale.get(c) * v / w); }
+    },
+    _height: {
+      get: function (c) { var b = c.player.boundsIn(c, c.parent); return b ? b.yMax - b.yMin : 0; },
+      set: function (c, v) { var h = PROPS._height.get(c); if (h) PROPS._yscale.set(c, PROPS._yscale.get(c) * v / h); }
+    },
+    _droptarget: { get: function () { return ""; } },
+    _url: { get: function () { return location.href; } },
+    _quality: { get: function () { return "HIGH"; }, set: function () {} },
+    _highquality: { get: function () { return 1; }, set: function () {} },
+    _focusrect: { get: function () { return true; }, set: function () {} }
+  };
+
+  /* MovieClip methods */
+
+  function M(fn) { return fn; }
+  var METHODS = {
+    play: M(function (c) { c.playing = true; }),
+    stop: M(function (c) { c.playing = false; }),
+    nextFrame: M(function (c) { c.gotoFrame(c.frame + 1, true); c.playing = false; }),
+    prevFrame: M(function (c) { c.gotoFrame(c.frame - 1, true); c.playing = false; }),
+    gotoAndPlay: M(function (c, f) { c.gotoFrame(c.player.frameIndex(c, f), true); c.playing = true; }),
+    gotoAndStop: M(function (c, f) { c.gotoFrame(c.player.frameIndex(c, f), true); c.playing = false; }),
+    duplicateMovieClip: M(function (c, name, depth) { return c.player.duplicate(c, name, depth); }),
+    removeMovieClip: M(function (c) { c.player.remove(c); }),
+    getDepth: M(function (c) { return c.depth - DYNAMIC_DEPTH; }),
+    swapDepths: M(function (c, t) {
+      var p = c.parent; if (!p) return;
+      var d = typeof t === "number" ? t + DYNAMIC_DEPTH : (unwrap(t) || {}).depth;
+      if (d === undefined) return;
+      var other = p.list.get(d);
+      p.list.delete(c.depth);
+      if (other) { p.list.set(c.depth, other); other.depth = c.depth; }
+      c.depth = d; p.list.set(d, c);
+    }),
+    createEmptyMovieClip: M(function (c, name, depth) {
+      var n = c.newChild(null, depth + DYNAMIC_DEPTH);
+      n.name = String(name);
+      c.addChild(n);
+      return n.as;
+    }),
+    attachMovie: M(function (c, linkage, name, depth) {
+      var id = c.player.scene.exports && c.player.scene.exports[linkage];
+      if (id === undefined) { console.warn("attachMovie: no linkage", linkage); return undefined; }
+      var n = c.newChild(id, depth + DYNAMIC_DEPTH);
+      n.name = String(name);
+      c.addChild(n);
+      return n.as;
+    }),
+    hitTest: M(function (c, a, b, shapeFlag) {
+      var bb = c.player.boundsIn(c, null);
+      if (!bb) return false;
+      if (typeof a === "number") {
+        return a >= bb.xMin && a <= bb.xMax && b >= bb.yMin && b <= bb.yMax;
+      }
+      var o = unwrap(a); if (!o) return false;
+      var ob = c.player.boundsIn(o, null); if (!ob) return false;
+      return bb.xMin <= ob.xMax && ob.xMin <= bb.xMax && bb.yMin <= ob.yMax && ob.yMin <= bb.yMax;
+    }),
+    getBounds: M(function (c, space) {
+      var b = c.player.boundsIn(c, space ? unwrap(space) : c);
+      return b || { xMin: 0, xMax: 0, yMin: 0, yMax: 0 };
+    }),
+    localToGlobal: M(function (c, pt) {
+      var m = c.worldMatrix(), x = pt.x, y = pt.y;
+      pt.x = m[0] * x + m[2] * y + m[4]; pt.y = m[1] * x + m[3] * y + m[5];
+    }),
+    globalToLocal: M(function (c, pt) {
+      var p = invertPoint(c.worldMatrix(), pt.x, pt.y); pt.x = p.x; pt.y = p.y;
+    }),
+    startDrag: M(function (c, lock, l, t, r, b) { c.player.startDrag(c, lock, l, t, r, b); }),
+    stopDrag: M(function (c) { c.player.drag = null; }),
+    // MX drawing API
+    clear: M(function (c) { c.drawing = null; }),
+    lineStyle: M(function (c, w, rgb, a) { cmd(c, ["style", w, rgb, a]); }),
+    beginFill: M(function (c, rgb, a) { cmd(c, ["fill", rgb, a]); }),
+    endFill: M(function (c) { cmd(c, ["end"]); }),
+    moveTo: M(function (c, x, y) { cmd(c, ["M", +x, +y]); }),
+    lineTo: M(function (c, x, y) { cmd(c, ["L", +x, +y]); }),
+    curveTo: M(function (c, cx, cy, x, y) { cmd(c, ["Q", +cx, +cy, +x, +y]); })
+  };
+
+  function cmd(c, a) { (c.drawing || (c.drawing = [])).push(a); }
+
+  /* ---------- the faces scripts see ---------- */
+
+  var FACADE = new WeakMap();
+  function unwrap(o) { return o && typeof o === "object" ? FACADE.get(o) || null : null; }
+
+  var HAS = Object.prototype.hasOwnProperty;
+
+  // Flash 6 and earlier ignore case in ActionScript names (_X is _x, Count is
+  // count); Flash 7 made them case-sensitive. key() gives the name to store
+  // and compare under.
+  function key(c, name) { return c.player.ci ? String(name).toLowerCase() : String(name); }
+
+  var METHOD_KEYS = null;
+  function methodName(c, name) {
+    if (!c.player.ci) return HAS.call(METHODS, name) ? name : null;
+    if (!METHOD_KEYS) {
+      METHOD_KEYS = Object.create(null);
+      Object.keys(METHODS).forEach(function (m) { METHOD_KEYS[m.toLowerCase()] = m; });
+    }
+    return METHOD_KEYS[name.toLowerCase()] || null;
+  }
+
+  function prop(c, name) {
+    var k = c.player.ci ? String(name).toLowerCase() : String(name);
+    return HAS.call(PROPS, k) ? PROPS[k] : null;
+  }
+
+  function lookup(c, name) {
+    var k = key(c, name);
+    if (k in c.vars) return { v: c.vars[k] };
+    var p = prop(c, name);
+    if (p) return { v: p.get(c) };
+    var m = methodName(c, name);
+    if (m) return { v: function () { return METHODS[m].apply(null, [c].concat(Array.from(arguments))); } };
+    var child = c.childByName(name);
+    if (child) return { v: child.as };
+    return null;
+  }
+
+  function assign(c, name, value) {
+    var p = prop(c, name);
+    if (p) {
+      if (p.set) p.set(c, value);
+    } else {
+      c.vars[key(c, name)] = value;
+    }
+  }
+
+  // `clip.foo` from script: variables, properties, methods, named children.
+  function makeFacade(c) {
+    var f = new Proxy(Object.create(null), {
+      get: function (_, name) {
+        if (typeof name !== "string") return undefined;
+        if (name === "toString") return function () { return c.target().replace(/\//g, ".").replace(/^\./, "_level0."); };
+        var r = lookup(c, name);
+        return r ? r.v : undefined;
+      },
+      set: function (_, name, value) { assign(c, String(name), value); return true; },
+      has: function (_, name) { return typeof name === "string" && !!lookup(c, name); },
+      deleteProperty: function (_, name) { delete c.vars[key(c, name)]; return true; }
+    });
+    FACADE.set(f, c);
+    return f;
+  }
+
+  // Name resolution for script code: clip first, then Flash globals.
+  function makeScope(c) {
+    return new Proxy(Object.create(null), {
+      has: function (_, name) { return typeof name === "string" && name !== "__with" && name !== "__this"; },
+      get: function (_, name) {
+        if (typeof name !== "string") return undefined; // Symbol.unscopables etc.
+        // Variables and properties first, then global functions: a bare
+        // duplicateMovieClip(target, ...) is the global, not this clip's method.
+        var k = key(c, name);
+        if (k in c.vars) return c.vars[k];
+        var p = prop(c, name);
+        if (p) return p.get(c);
+        var g = c.player.globals, gk = c.player.globalKeys[k];
+        if (gk !== undefined) {
+          var v = g[gk];
+          return typeof v === "function" && v.__clipFn ? function () { return v.apply(null, [c].concat(Array.from(arguments))); } : v;
+        }
+        var r = lookup(c, name);
+        if (r) return r.v;
+        if (k in c.player.globalVars) return c.player.globalVars[k];
+        // Flash 4 variables hold strings; an unset one is "" and reads as 0 in
+        // arithmetic and comparisons, which Flash 4 scripts rely on.
+        return c.player.flash4 ? 0 : undefined;
+      },
+      set: function (_, name, value) { assign(c, name, value); return true; }
+    });
+  }
+
+  /* ---------- player ---------- */
+
+  function Player(canvas, scene) {
+    this.canvas = canvas;
+    this.scene = scene;
+    this.ctx = canvas.getContext("2d");
+    this.paths = {};
+    this.queue = [];
+    this.mouse = { x: 0, y: 0, down: false };
+    this.drag = null;
+    this.keys = new Set();
+    this.globalVars = Object.create(null);
+    this.ci = (scene.version || 6) < 7;
+    this.flash4 = (scene.version || 6) <= 4;
+    this.globals = makeGlobals(this);
+    this.globalKeys = Object.create(null);
+    var gks = this.globalKeys, ci = this.ci;
+    Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
+    this.compiled = new Map();
+    this.errors = [];             // script errors, for checking a conversion
+    this.start = performance.now();
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(scene.width * dpr);
+    canvas.height = Math.round(scene.height * dpr);
+    // Shown at its Flash size, scaled down (keeping its shape) where the page is narrower.
+    canvas.style.width = scene.width + "px";
+    canvas.style.maxWidth = "100%";
+    canvas.style.height = "auto";
+    canvas.style.aspectRatio = scene.width + " / " + scene.height;
+    this.dpr = dpr;
+    this.reset();
+  }
+
+  Player.prototype.reset = function () {
+    this.queue = [];
+    this.globalVars = Object.create(null);
+    this.root = new Clip(this, "root", null);
+    this.root.name = "_level0";
+    this.root.enterFirstFrame();
+    this.flush();
+  };
+
+  Player.prototype.compile = function (src) {
+    var fn = this.compiled.get(src);
+    if (!fn) {
+      try {
+        // Not strict: `with` gives scripts Flash's scope rules.
+        fn = new Function("__with", "with (__with) {\n" + src + "\n}");
+      } catch (e) {
+        console.error("ActionScript did not compile:", e.message, "\n" + src);
+        this.errors.push("compile: " + e.message);
+        fn = function () {};
+      }
+      this.compiled.set(src, fn);
+    }
+    return fn;
+  };
+
+  Player.prototype.compileEvents = function (events) {
+    var out = {}, self = this;
+    Object.keys(events).forEach(function (k) { out[k] = self.compile(events[k]); });
+    return out;
+  };
+
+  Player.prototype.run = function (clip, fn) {
+    if (typeof fn === "string") fn = this.compile(fn);
+    try {
+      fn.call(clip.as, clip.scope);
+    } catch (e) {
+      this.reportError(clip, e);
+    }
+  };
+
+  Player.prototype.call = function (clip, fn) {
+    try { fn.call(clip.as); } catch (e) { this.reportError(clip, e); }
+  };
+
+  Player.prototype.reportError = function (clip, e) {
+    console.error("ActionScript error in " + clip.target() + ":", e);
+    if (this.errors.length < 50) this.errors.push(String((e && e.message) || e));
+  };
+
+  // Run queued load events and frame scripts, including ones they queue.
+  Player.prototype.flush = function () {
+    var guard = 0;
+    while (this.queue.length && guard++ < 100000) {
+      var item = this.queue.shift();
+      if (item.clip.removed) continue;
+      if (item.event) {
+        if (item.clip.events && item.clip.events[item.event]) this.run(item.clip, item.clip.events[item.event]);
+        var h = item.clip.vars[key(item.clip, "on" + item.event.charAt(0).toUpperCase() + item.event.slice(1))];
+        if (typeof h === "function") this.call(item.clip, h);
+      } else {
+        this.run(item.clip, item.src);
+      }
+    }
+  };
+
+  // Clips created during this tick skip their first enterFrame.
+  Player.prototype.tick = function () {
+    var before = new Set();
+    (function collect(c) { before.add(c); c.list.forEach(collect); })(this.root);
+    this.root.advance();
+    var fresh = new Set();
+    (function collect(c) { if (!before.has(c)) fresh.add(c); c.list.forEach(collect); })(this.root);
+    this.flush();
+    this.root.dispatch("enterFrame", fresh);
+    this.flush();
+    if (this.drag) this.updateDrag();
+  };
+
+  Player.prototype.frameIndex = function (clip, f) {
+    if (typeof f === "number" || /^\d+$/.test(String(f))) return Number(f) - 1;
+    var labels = this.scene.labels && this.scene.labels[String(clip.id)];
+    if (labels && String(f) in labels) return labels[String(f)];
+    return clip.frame;
+  };
+
+  Player.prototype.resolve = function (from, t) {
+    if (t && typeof t === "object") return unwrap(t);
+    if (t === undefined || t === null || t === "") return from;
+    var s = String(t), c = from;
+    if (s.charAt(0) === "/") { c = from.root(); s = s.slice(1); }
+    // Flash 4 slash paths ("../follow", "/menu/item") or dot paths ("_parent.circle")
+    var parts = s.indexOf("/") >= 0 || s === ".." ? s.split(":")[0].split("/") : s.split(".");
+    for (var i = 0; i < parts.length && c; i++) {
+      var p = parts[i], pl = p.toLowerCase();
+      if (!p || pl === "this") continue;
+      if (p === "..") c = c.parent;
+      else if (pl === "_root" || pl === "_level0") c = c.root();
+      else if (pl === "_parent") c = c.parent;
+      else c = c.childByName(p);
+    }
+    return c || null;
+  };
+
+  Player.prototype.duplicate = function (src, name, depth) {
+    var p = src.parent;
+    if (!p) return undefined;
+    var c = p.newChild(src.id, Number(depth) + DYNAMIC_DEPTH);
+    c.name = String(name);
+    c.m = src.m.slice();
+    c.cx = src.cx;
+    c.events = src.events;         // duplicates keep onClipEvent handlers
+    c.transformScripted = true;
+    if (src.drawing) c.drawing = src.drawing.slice();
+    p.addChild(c);
+    return c.as;
+  };
+
+  Player.prototype.remove = function (c) {
+    if (!c || !c.parent || c.depth < DYNAMIC_DEPTH) return; // only script-created clips can go
+    c.unload();
+    c.parent.list.delete(c.depth);
+  };
+
+  Player.prototype.startDrag = function (c, lock, l, t, r, b) {
+    var w = this.mouse, pm = c.parent ? c.parent.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var p = invertPoint(pm, w.x, w.y);
+    this.drag = {
+      clip: c, dx: lock ? 0 : c.m[4] - p.x, dy: lock ? 0 : c.m[5] - p.y,
+      rect: l === undefined ? null : [+l, +t, +r, +b]
+    };
+    this.updateDrag();
+  };
+
+  Player.prototype.updateDrag = function () {
+    var d = this.drag, c = d.clip;
+    if (c.removed) { this.drag = null; return; }
+    var pm = c.parent ? c.parent.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var p = invertPoint(pm, this.mouse.x, this.mouse.y);
+    var x = p.x + d.dx, y = p.y + d.dy;
+    if (d.rect) { x = Math.max(d.rect[0], Math.min(d.rect[2], x)); y = Math.max(d.rect[1], Math.min(d.rect[3], y)); }
+    c.m = c.m.slice(); c.m[4] = x; c.m[5] = y; c.transformScripted = true;
+  };
+
+  /* bounds (for _width, hitTest...) from shape bounds data */
+
+  Player.prototype.boundsIn = function (clip, space) {
+    var target = space ? space.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var tinv = function (x, y) { return invertPoint(target, x, y); };
+    var box = null, self = this;
+    (function walk(c) {
+      var wm = c.worldMatrix();
+      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      if (b) {
+        [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
+          var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
+          var q = tinv(gx, gy);
+          if (!box) box = { xMin: q.x, xMax: q.x, yMin: q.y, yMax: q.y };
+          else {
+            box.xMin = Math.min(box.xMin, q.x); box.xMax = Math.max(box.xMax, q.x);
+            box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
+          }
+        });
+      }
+      c.list.forEach(walk);
+    })(clip);
+    return box;
+  };
+
+  /* rendering */
+
+  Player.prototype.path = function (shapeId, i, d) {
+    var key = shapeId + ":" + i;
+    return this.paths[key] || (this.paths[key] = new Path2D(d));
+  };
+
+  Player.prototype.drawClip = function (clip, cx) {
+    var ctx = this.ctx, self = this;
+    if (clip.drawing) this.drawCommands(clip.drawing, cx);
+    var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
+    depths.forEach(function (depth) {
+      var c = clip.list.get(depth), m = c.m;
+      if (!c.visible) return;
+      var ccx = concatCx(c.cx, cx);
+      ctx.save();
+      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      if (c.shape) self.drawShape(c.id, c.shape, ccx);
+      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+      self.drawClip(c, ccx);
+      ctx.restore();
+    });
+  };
+
+  Player.prototype.drawShape = function (id, shape, cx) {
+    for (var i = 0; i < shape.length; i++) this.drawPath(shape[i], this.path(id, i, shape[i].d), cx);
+  };
+
+  // A shape tween: both outlines have the same commands, so blend their numbers.
+  var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.drawMorph = function (id, morph, t, cx) {
+    for (var i = 0; i < morph.length; i++) {
+      var p = morph[i], k = "m" + id + ":" + i;
+      var ends = this.paths[k] || (this.paths[k] = {
+        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+      });
+      var d = ends.parts[0];
+      for (var j = 0; j < ends.a.length; j++) {
+        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+      }
+      var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
+      var mixRgb = function (v) {
+        if (!v) return v;
+        var x = hexToRgb(v[0]), y = hexToRgb(v[1]);
+        return [0, 1, 2].map(function (n) { return x[n] + (y[n] - x[n]) * t; });
+      };
+      this.drawPath({
+        fill: mixRgb(p.fill), fillAlpha: mix(p.fillAlpha), evenodd: p.evenodd,
+        stroke: mixRgb(p.stroke), strokeAlpha: mix(p.strokeAlpha), width: mix(p.width),
+        cap: p.cap, join: p.join, hairline: p.hairline,
+      }, new Path2D(d), cx);
+    }
+  };
+
+  Player.prototype.drawPath = function (p, path, cx) {
+    var ctx = this.ctx;
+    {
+      if (p.fill) {
+        ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
+        ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+      }
+      if (p.stroke) {
+        ctx.strokeStyle = colour(p.stroke, p.strokeAlpha, cx);
+        ctx.lineCap = p.cap;
+        ctx.lineJoin = p.join;
+        if (p.hairline) {
+          // 1 device pixel regardless of the clip's scale: stroke the transformed path untransformed
+          var moved = new Path2D();
+          moved.addPath(path, ctx.getTransform());
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.lineWidth = this.dpr;
+          ctx.stroke(moved);
+          ctx.restore();
+        } else {
+          ctx.lineWidth = p.width;
+          ctx.stroke(path);
+        }
+      }
+    }
+  };
+
+  // Drawing API: strokes are drawn as they go, fills close on endFill.
+  Player.prototype.drawCommands = function (cmds, cx) {
+    var ctx = this.ctx, stroke = null, fill = null, fillPath = null, line = null;
+    var x = 0, y = 0;
+    function flushLine() { if (line && stroke) { applyStroke(); ctx.stroke(line); } line = null; }
+    function applyStroke() {
+      ctx.strokeStyle = colour(stroke.rgb, stroke.a, cx);
+      ctx.lineWidth = Math.max(stroke.w, 1);
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+    }
+    function endFill() {
+      if (fill && fillPath) { ctx.fillStyle = colour(fill.rgb, fill.a, cx); ctx.fill(fillPath, "evenodd"); }
+      fill = null; fillPath = null;
+    }
+    for (var i = 0; i < cmds.length; i++) {
+      var k = cmds[i];
+      switch (k[0]) {
+        case "style":
+          flushLine();
+          stroke = k[1] === undefined || k[1] === null ? null
+            : { w: +k[1] || 0, rgb: numToRgb(k[2]), a: k[3] === undefined ? 1 : k[3] / 100 };
+          break;
+        case "fill": endFill(); fill = { rgb: numToRgb(k[1]), a: k[2] === undefined ? 1 : k[2] / 100 }; fillPath = new Path2D(); fillPath.moveTo(x, y); break;
+        case "end": flushLine(); endFill(); break;
+        case "M": flushLine(); x = k[1]; y = k[2]; if (fillPath) fillPath.moveTo(x, y); break;
+        case "L": case "Q":
+          if (!line) { line = new Path2D(); line.moveTo(x, y); }
+          if (k[0] === "L") { line.lineTo(k[1], k[2]); if (fillPath) fillPath.lineTo(k[1], k[2]); x = k[1]; y = k[2]; }
+          else { line.quadraticCurveTo(k[1], k[2], k[3], k[4]); if (fillPath) fillPath.quadraticCurveTo(k[1], k[2], k[3], k[4]); x = k[3]; y = k[4]; }
+          break;
+      }
+    }
+    endFill(); flushLine();
+  };
+
+  Player.prototype.render = function () {
+    var ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.fillStyle = this.scene.bg;
+    ctx.fillRect(0, 0, this.scene.width, this.scene.height);
+    this.drawClip(this.root, null);
+  };
+
+  /* ---------- Flash global functions and objects ---------- */
+
+  function makeGlobals(player) {
+    // Functions marked __clipFn receive the calling clip first.
+    function clipFn(fn) { fn.__clipFn = true; return fn; }
+    function onTarget(name) {
+      return clipFn(function (c) {
+        var args = Array.from(arguments).slice(1);
+        return METHODS[name].apply(null, [c].concat(args));
+      });
+    }
+    var Key = {
+      BACKSPACE: 8, TAB: 9, ENTER: 13, SHIFT: 16, CONTROL: 17, CAPSLOCK: 20, ESCAPE: 27, SPACE: 32,
+      PGUP: 33, PGDN: 34, END: 35, HOME: 36, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, INSERT: 45, DELETEKEY: 46,
+      isDown: function (k) { return player.keys.has(k); },
+      getCode: function () { return player.lastKey || 0; },
+      getAscii: function () { return player.lastAscii || 0; }
+    };
+    return {
+      // Flash 6 and earlier: Number(undefined) is 0, not NaN
+      Math: Math, Number: player.ci ? function (v) { return v == null ? 0 : Number(v); } : Number, String: String, Boolean: Boolean, Array: Array, Object: Object,
+      Date: Date, Function: Function, NaN: NaN, Infinity: Infinity, undefined: undefined,
+      parseInt: parseInt, parseFloat: parseFloat, isNaN: isNaN, isFinite: isFinite,
+      escape: escape, unescape: unescape,
+      setInterval: setInterval.bind(window), clearInterval: clearInterval.bind(window),
+      Key: Key,
+      Mouse: { hide: function () { player.canvas.style.cursor = "none"; }, show: function () { player.canvas.style.cursor = ""; } },
+      Stage: { get width() { return player.scene.width; }, get height() { return player.scene.height; }, scaleMode: "showAll", align: "" },
+      _global: player.globalVars,
+      trace: function (v) { console.log("[trace]", v); },
+      random: function (n) { return Math.floor(Math.random() * n); },
+      int: function (n) { return Math.trunc(Number(n)) || 0; },
+      getTimer: function () { return Math.round(performance.now() - player.start); },
+      chr: function (n) { return String.fromCharCode(n); },
+      ord: function (s) { return String(s).charCodeAt(0); },
+      length: function (s) { return String(s).length; },
+      substring: function (s, i, n) { return String(s).substr(i - 1, n); },
+      mbchr: function (n) { return String.fromCharCode(n); },
+      mbord: function (s) { return String(s).charCodeAt(0); },
+      mblength: function (s) { return String(s).length; },
+      mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
+      getURL: function (url, win) { window.open(url, win || "_self"); },
+      fscommand: function () {},
+      play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
+      gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
+      stopDrag: clipFn(function () { player.drag = null; }),
+      startDrag: clipFn(function (c, t, lock, l, tp, r, b) {
+        var o = player.resolve(c, t); if (o) player.startDrag(o, lock, l, tp, r, b);
+      }),
+      duplicateMovieClip: clipFn(function (c, t, name, depth) {
+        var o = player.resolve(c, t); return o ? player.duplicate(o, name, depth) : undefined;
+      }),
+      removeMovieClip: clipFn(function (c, t) { player.remove(player.resolve(c, t)); }),
+      setProperty: clipFn(function (c, t, name, v) {
+        var o = player.resolve(c, t), p = o && prop(o, name); if (p && p.set) p.set(o, v);
+      }),
+      getProperty: clipFn(function (c, t, name) {
+        var o = player.resolve(c, t), p = o && prop(o, name); return p ? p.get(o) : undefined;
+      }),
+      eval: clipFn(function (c, s) {
+        s = String(s);
+        var dot = Math.max(s.lastIndexOf("."), s.lastIndexOf(":"));
+        if (dot < 0) {
+          var r = lookup(c, s); if (r) return r.v;
+          var o = player.resolve(c, s); return o ? o.as : undefined;
+        }
+        var owner = player.resolve(c, s.slice(0, dot)); if (!owner) return undefined;
+        var r2 = lookup(owner, s.slice(dot + 1)); return r2 ? r2.v : undefined;
+      }),
+      // Flash 4 set("path:name", value): set a variable, optionally on another clip
+      set: clipFn(function (c, name, v) {
+        var s = String(name), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+        var owner = at < 0 ? c : player.resolve(c, s.slice(0, at) || "/");
+        if (owner) assign(owner, at < 0 ? s : s.slice(at + 1), v);
+      }),
+      targetPath: function (t) { var o = unwrap(t); return o ? o.target() : ""; },
+      // Flash 4 call("path:frame"): run that frame's scripts without going there
+      call: clipFn(function (c, f) {
+        var s = String(f), at = s.lastIndexOf(":");
+        var owner = at < 0 ? c : player.resolve(c, s.slice(0, at) || "/");
+        if (!owner || !owner.frames) return;
+        var i = player.frameIndex(owner, at < 0 ? s : s.slice(at + 1));
+        (owner.frames[i] || []).forEach(function (op) { if (op.op === "script") player.run(owner, op.src); });
+      }),
+      __scope: clipFn(function (c, t) { var o = player.resolve(c, t); return o ? o.scope : c.scope; }),
+      updateAfterEvent: function () {},
+      toggleHighQuality: function () {},
+      stopAllSounds: function () {},
+      loadMovie: function () { console.warn("loadMovie not supported"); },
+      loadVariables: function () { console.warn("loadVariables not supported"); },
+      unloadMovie: function () {}
+    };
+  }
+
+  /* ---------- input ---------- */
+
+  function hookInput(player) {
+    var canvas = player.canvas;
+    function pos(e) {
+      var r = canvas.getBoundingClientRect();
+      player.mouse.x = (e.clientX - r.left) * player.scene.width / r.width;
+      player.mouse.y = (e.clientY - r.top) * player.scene.height / r.height;
+    }
+    window.addEventListener("mousemove", function (e) {
+      pos(e);
+      if (player.drag) player.updateDrag();
+      player.root.dispatch("mouseMove"); player.flush();
+    });
+    canvas.addEventListener("mousedown", function (e) {
+      pos(e); player.mouse.down = true;
+      player.root.dispatch("mouseDown"); player.flush();
+    });
+    window.addEventListener("mouseup", function (e) {
+      pos(e); player.mouse.down = false;
+      player.root.dispatch("mouseUp"); player.flush();
+    });
+    window.addEventListener("keydown", function (e) {
+      player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
+      player.root.dispatch("keyDown"); player.flush();
+    });
+    window.addEventListener("keyup", function (e) {
+      player.keys.delete(e.keyCode);
+      player.root.dispatch("keyUp"); player.flush();
+    });
+  }
+
+  function play(canvas, scene) {
+    var player = new Player(canvas, scene);
+    var step = 1000 / scene.fps, last = performance.now(), acc = 0, paused = false;
+    if (scene.warnings && scene.warnings.length) {
+      console.warn("[" + scene.name + "] not yet supported:\n  " + scene.warnings.join("\n  "));
+    }
+    hookInput(player);
+    player.render();
+    function frame(now) {
+      if (!paused) {
+        acc += Math.min(now - last, 250);
+        while (acc >= step) { player.tick(); acc -= step; }
+        player.render();
+      }
+      last = now;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return {
+      player: player,
+      errors: player.errors,
+      get root() { return player.root.as; },
+      pause: function () { paused = true; },
+      resume: function () { paused = false; },
+      gotoFrame: function (n) { // n ticks from a fresh start, for comparisons
+        paused = true;
+        player.reset();
+        for (var i = 1; i < n; i++) player.tick();
+        player.render();
+      }
+    };
+  }
+
+  return { play: play };
+})();
+
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"sketch00","version":6,"width":640.0,"height":272.0,"fps":120.0,"bg":"#ffffff","shapes":{"1":[{"d":"M0.0 -2.5 L0.0 0.0 2.5 0.0 M0.0 2.5 L0.0 0.0 -2.5 0.0","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}],"3":[{"d":"M0.0 0.0 L100.0 99.95","stroke":"#000000","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}]},"morphs":{},"bounds":{"1":[-2.5,-2.5,2.5,2.5],"3":[0.0,0.0,100.0,99.95]},"sprites":{"2":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]}]],"4":[[{"op":"place","depth":1,"id":3,"m":[1,0,0,1,0.0,0.0]}]],"5":[[{"op":"script","src":"max_x = 640;\nmax_y = 272;\nmin_x = 0;\nmin_y = 0;\nleader_x = _parent.leader._x;\nleader_y = _parent.leader._y;\nrandom_x = random(10) + 1;\nrandom_y = random(10) + 1;\ndirection_x = random(2);\ndirection_y = random(2);\nif(direction_x == 0)\n{\n   newleader_x = leader_x - random_x;\n   if(newleader_x < min_x)\n   {\n      newleader_x = leader_x + random_x;\n   }\n}\nelse\n{\n   newleader_x = leader_x + random_x;\n   if(newleader_x > max_x)\n   {\n      newleader_x = leader_x - random_x;\n   }\n}\nif(direction_y == 0)\n{\n   newleader_y = leader_y - random_y;\n   if(newleader_y < min_y)\n   {\n      newleader_y = leader_y + random_y;\n   }\n}\nelse\n{\n   newleader_y = leader_y + random_y;\n   if(newleader_y > max_y)\n   {\n      newleader_y = leader_y - random_y;\n   }\n}\n_parent.leader._x = newleader_x;\n_parent.leader._y = newleader_y;\nspeed = 20;\nleader_x = _parent.leader._x;\nleader_y = _parent.leader._y;\nold_x = _parent.follower._x;\nold_y = _parent.follower._y;\nnew_x = leader_x - old_x;\nnew_y = leader_y - old_y;\nstep_x = new_x / speed;\nstep_y = new_y / speed;\n_parent.follower._x = old_x + step_x;\n_parent.follower._y = old_y + step_y;\nlinecount = Number(linecount) + 1;\nduplicateMovieClip(_parent.line,\"newline\" + linecount,16384 + linecount);\n_parent[\"newline\" + linecount]._x = leader_x;\n_parent[\"newline\" + linecount]._y = leader_y;\n_parent[\"newline\" + linecount]._xscale = _parent.follower._x - _parent.leader._x;\n_parent[\"newline\" + linecount]._yscale = _parent.follower._y - _parent.leader._y;"}],[{"op":"script","src":"max_x = 640;\nmax_y = 272;\nmin_x = 0;\nmin_y = 0;\nleader_x = _parent.leader._x;\nleader_y = _parent.leader._y;\nrandom_x = random(10) + 1;\nrandom_y = random(10) + 1;\ndirection_x = random(2);\ndirection_y = random(2);\nif(direction_x == 0)\n{\n   newleader_x = leader_x - random_x;\n   if(newleader_x < min_x)\n   {\n      newleader_x = leader_x + random_x;\n   }\n}\nelse\n{\n   newleader_x = leader_x + random_x;\n   if(newleader_x > max_x)\n   {\n      newleader_x = leader_x - random_x;\n   }\n}\nif(direction_y == 0)\n{\n   newleader_y = leader_y - random_y;\n   if(newleader_y < min_y)\n   {\n      newleader_y = leader_y + random_y;\n   }\n}\nelse\n{\n   newleader_y = leader_y + random_y;\n   if(newleader_y > max_y)\n   {\n      newleader_y = leader_y - random_y;\n   }\n}\n_parent.leader._x = newleader_x;\n_parent.leader._y = newleader_y;\nspeed = 20;\nleader_x = _parent.leader._x;\nleader_y = _parent.leader._y;\nold_x = _parent.follower._x;\nold_y = _parent.follower._y;\nnew_x = leader_x - old_x;\nnew_y = leader_y - old_y;\nstep_x = new_x / speed;\nstep_y = new_y / speed;\n_parent.follower._x = old_x + step_x;\n_parent.follower._y = old_y + step_y;\nlinecount = Number(linecount) + 1;\nduplicateMovieClip(_parent.line,\"newline\" + linecount,16384 + linecount);\n_parent[\"newline\" + linecount]._x = leader_x;\n_parent[\"newline\" + linecount]._y = leader_y;\n_parent[\"newline\" + linecount]._xscale = _parent.follower._x - _parent.leader._x;\n_parent[\"newline\" + linecount]._yscale = _parent.follower._y - _parent.leader._y;"}]]},"labels":{},"root":[[{"op":"script","src":"this.line._visible = 0;\nstop();"},{"op":"place","depth":1,"id":2,"m":[1,0,0,1,311.5,136.0],"name":"leader"},{"op":"place","depth":3,"id":2,"m":[1,0,0,1,328.5,136.0],"name":"follower"},{"op":"place","depth":5,"id":4,"m":[1,0,0,1,835.65,-131.25],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]},"name":"line"},{"op":"place","depth":7,"id":5,"m":[1,0,0,1,-7.15,-20.15]}]],"warnings":[]});
+</script>
+</body>
+</html>

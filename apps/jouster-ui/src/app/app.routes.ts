@@ -14,6 +14,12 @@ export const appRoutes: Route[] = [
     data: routeData('/interactive-playground'),
     loadComponent: () => import('./pages/flash-experiments/flash-experiments.component').then(m => m.FlashExperimentsComponent),
   },
+  {
+    path: 'old-flash-experiments',
+    data: routeData('/old-flash-experiments'),
+    loadComponent: () =>
+      import('./pages/old-flash-experiments/old-flash-experiments.component').then(m => m.OldFlashExperimentsComponent),
+  },
   // Legacy path — old bookmarks and links continue to work
   {
     path: 'flash-experiments',
