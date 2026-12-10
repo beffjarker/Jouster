@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>shapes2</title>
+<script>if (window.self !== window.top) document.documentElement.classList.add("embedded");</script>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #2c3e50; background: #f5f7fa; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 20px 48px; }
+  header h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  header p { margin: 0; color: #7f8c8d; font-size: .95rem; }
+  .stage { display: flex; justify-content: center; margin: 20px 0; }
+  .stage-frame { padding: 12px; background: #fff; border-radius: 10px; box-shadow: 0 4px 16px rgba(44,62,80,.12);
+    max-width: 100%; box-sizing: border-box; }
+  canvas { display: block; }
+  .notes { margin: 0 0 20px; padding: 12px 16px; background: #fff8e1; border-left: 4px solid #f0b429; border-radius: 6px;
+    font-size: .9rem; }
+  .notes ul { margin: 6px 0 0; padding-left: 20px; }
+  h2 { font-size: 1.2rem; margin: 28px 0 8px; }
+  .lead { color: #7f8c8d; margin: 0 0 14px; font-size: .92rem; }
+  .script { margin: 0 0 16px; background: #1e1e2e; border-radius: 8px; overflow: hidden; }
+  .script h3 { margin: 0; padding: 8px 14px; font: 600 .85rem/1.4 'Segoe UI', sans-serif; color: #cdd6f4;
+    background: #313244; }
+  .script h3 small { color: #9399b2; font-weight: 400; margin-left: 6px; }
+  pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: .85rem/1.5 Consolas, 'Courier New', monospace;
+    color: #cdd6f4; tab-size: 3; }
+  .kw { color: #cba6f7; } .string { color: #a6e3a1; } .number { color: #fab387; }
+  .comment { color: #7f849c; font-style: italic; } .prop { color: #89dceb; }
+  .empty { color: #7f8c8d; font-style: italic; }
+  /* Inside a host page's iframe the host shows the title, so drop ours. */
+  html.embedded, html.embedded body { background: transparent; overflow: hidden; }
+  html.embedded header { display: none; }
+  html.embedded main { padding-top: 0; }
+  html.embedded .stage { margin-top: 0; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>shapes2</h1><p>circularShapes/shapes2.swf · 360×240 · 30 fps · 35 frames · Flash 6 · 2002-10-18</p></header>
+<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
+
+<h2>ActionScript</h2><p class="empty">This movie has no ActionScript: it is a timeline animation (tweens and keyframes only).</p>
+</main>
+<script>
+/* Minimal Flash player for canvas: timeline + ActionScript 1 runtime.
+ *
+ * Plays the JSON scene written by swf2canvas.py: shapes (SVG path strings in
+ * pixels), sprites (movie clips with their own timelines), the root timeline
+ * as display-list operations per frame, and FFDec-decompiled AS1 scripts
+ * (frame actions and onClipEvent handlers) as source strings.
+ *
+ * Scripts run close to verbatim. Each one is compiled with `with (scope)`,
+ * where scope is a Proxy that resolves names the way Flash 5/6 did: the
+ * clip's own variables, then its properties (_x, _rotation...), then its
+ * named children, then Flash's global functions. Assignments to unknown names
+ * become clip variables, as in Flash.
+ *
+ * play() returns a handle for debugging:
+ *   handle.pause(), handle.resume(), handle.gotoFrame(n) (1-based), handle.root
+ */
+var FlashPlayer = (function () {
+  "use strict";
+
+  var DYNAMIC_DEPTH = 16384; // script depth d is stored at d + 16384, as in the Flash player
+  var RAD = Math.PI / 180;
+
+  /* ---------- colour ---------- */
+
+  function hexToRgb(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function concatCx(child, parent) {
+    if (!child) return parent;
+    if (!parent) return child;
+    var mult = [], add = [];
+    for (var i = 0; i < 4; i++) {
+      mult[i] = child.mult[i] * parent.mult[i];
+      add[i] = child.add[i] * parent.mult[i] + parent.add[i];
+    }
+    return { mult: mult, add: add };
+  }
+
+  function colour(rgb, alpha, cx) {
+    var c = typeof rgb === "string" ? hexToRgb(rgb) : rgb.slice(), a = alpha * 255;
+    if (cx) {
+      for (var i = 0; i < 3; i++) c[i] = c[i] * cx.mult[i] + cx.add[i];
+      a = a * cx.mult[3] + cx.add[3];
+    }
+    var cl = function (v) { return Math.max(0, Math.min(255, Math.round(v))); };
+    return "rgba(" + cl(c[0]) + "," + cl(c[1]) + "," + cl(c[2]) + "," + cl(a) / 255 + ")";
+  }
+
+  function numToRgb(n) { n = Number(n) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+
+  /* ---------- matrices ---------- */
+
+  function mul(p, c) { // parent * child
+    return [
+      p[0] * c[0] + p[2] * c[1], p[1] * c[0] + p[3] * c[1],
+      p[0] * c[2] + p[2] * c[3], p[1] * c[2] + p[3] * c[3],
+      p[0] * c[4] + p[2] * c[5] + p[4], p[1] * c[4] + p[3] * c[5] + p[5]
+    ];
+  }
+
+  function invertPoint(m, x, y) {
+    var det = m[0] * m[3] - m[1] * m[2];
+    if (!det) return { x: 0, y: 0 };
+    x -= m[4]; y -= m[5];
+    return { x: (m[3] * x - m[2] * y) / det, y: (-m[1] * x + m[0] * y) / det };
+  }
+
+  /* ---------- display objects ---------- */
+
+  var uid = 0;
+
+  // One class for everything on the display list. Shapes just have no frames.
+  function Clip(player, id, parent) {
+    this.player = player;
+    this.id = id;                      // character id, or null for the root / empty clips
+    this.uid = ++uid;
+    this.parent = parent || null;
+    this.m = [1, 0, 0, 1, 0, 0];
+    this.cx = null;
+    this.visible = true;
+    this.name = "";
+    this.depth = 0;
+    this.vars = Object.create(null);   // ActionScript variables
+    this.events = null;                // onClipEvent handlers {name: fn}
+    this.list = new Map();             // depth -> child Clip
+    this.drawing = null;               // MovieClip drawing API commands
+    this.removed = false;
+    var key = id == null ? null : String(id);
+    this.shape = key && player.scene.shapes[key] || null;
+    this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
+    this.ratio = 0;                    // shape tween position, 0..65535
+    this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
+    this.frame = -1;                   // 0-based current frame
+    this.playing = true;
+    this.placedFrame = -1;             // frame of the parent timeline that placed this, -1 if scripted
+    this.transformScripted = false;    // once a script moves it, the timeline stops doing so
+    this.as = makeFacade(this);
+    this.scope = makeScope(this);
+  }
+
+  Clip.prototype.totalFrames = function () { return this.frames ? this.frames.length : 1; };
+
+  Clip.prototype.root = function () {
+    var c = this;
+    while (c.parent) c = c.parent;
+    return c;
+  };
+
+  Clip.prototype.worldMatrix = function () {
+    var m = this.m, c = this.parent;
+    while (c) { m = mul(c.m, m); c = c.parent; }
+    return m;
+  };
+
+  Clip.prototype.target = function () {
+    if (!this.parent) return "/";
+    var parts = [], c = this;
+    while (c.parent) { parts.unshift(c.name); c = c.parent; }
+    return "/" + parts.join("/");
+  };
+
+  Clip.prototype.childByName = function (name) {
+    var found = null;
+    var want = key(this, name);
+    this.list.forEach(function (c) { if (!found && key(c, c.name) === want) found = c; });
+    return found;
+  };
+
+  /* timeline */
+
+  Clip.prototype.newChild = function (id, depth) {
+    var c = new Clip(this.player, id, this);
+    c.depth = depth;
+    c.name = "instance" + c.uid;
+    return c;
+  };
+
+  // Put a new child on the display list and run its first frame.
+  Clip.prototype.addChild = function (c) {
+    var old = this.list.get(c.depth);
+    if (old) old.unload();
+    this.list.set(c.depth, c);
+    c.enterFirstFrame();
+  };
+
+  Clip.prototype.enterFirstFrame = function () {
+    if (this.frames) this.gotoFrame(0, true);
+    this.player.queue.push({ clip: this, event: "load" });
+  };
+
+  Clip.prototype.unload = function () {
+    this.removed = true;
+    if (this.events && this.events.unload) this.player.run(this, this.events.unload);
+    this.list.forEach(function (c) { c.unload(); });
+  };
+
+  Clip.prototype.applyOps = function (frame, runScripts) {
+    var ops = this.frames[frame];
+    for (var i = 0; i < ops.length; i++) {
+      var op = ops[i];
+      if (op.op === "remove") {
+        var r = this.list.get(op.depth);
+        if (r) { r.unload(); this.list.delete(op.depth); }
+      } else if (op.op === "script") {
+        if (runScripts) this.player.queue.push({ clip: this, src: op.src });
+      } else if (op.op === "place") {
+        var prev = this.list.get(op.depth), c;
+        if (op.move && prev) {
+          c = prev;
+          if (op.id !== undefined && op.id !== prev.id) { // swap the character, keep the rest
+            c = this.newChild(op.id, op.depth);
+            c.m = prev.m; c.cx = prev.cx; c.name = prev.name; c.placedFrame = prev.placedFrame; c.ratio = prev.ratio;
+            prev.unload();
+            this.list.set(op.depth, c);
+            c.enterFirstFrame();
+          }
+        } else if (prev && !op.move && prev.placedFrame === frame && prev.id === op.id) {
+          c = prev; // still the same instance when a timeline loops back to it
+        } else {
+          c = this.newChild(op.id, op.depth);
+          c.placedFrame = frame;
+          if (op.name) c.name = op.name;
+          if (op.events) c.events = this.player.compileEvents(op.events);
+          if (op.m) c.m = op.m;
+          if (op.cx) c.cx = op.cx;
+          if (op.ratio !== undefined) c.ratio = op.ratio;
+          this.addChild(c);
+          continue;
+        }
+        if (op.m && !c.transformScripted) c.m = op.m;
+        if (op.cx && !c.transformScripted) c.cx = op.cx;
+        if (op.ratio !== undefined) c.ratio = op.ratio;
+        if (op.name) c.name = op.name;
+      }
+    }
+  };
+
+  // Jump to a 0-based frame. Going backwards rebuilds the timeline's objects
+  // from frame 0, keeping script-created clips, as the Flash player does.
+  Clip.prototype.gotoFrame = function (target, runScripts) {
+    if (!this.frames) return;
+    target = Math.max(0, Math.min(this.frames.length - 1, target));
+    if (target === this.frame) return;
+    var start = this.frame + 1;
+    if (target < this.frame) {
+      var self = this;
+      Array.from(this.list.keys()).forEach(function (d) {
+        var c = self.list.get(d);
+        if (d < DYNAMIC_DEPTH && c.placedFrame > 0) { c.unload(); self.list.delete(d); }
+      });
+      start = 0;
+    }
+    for (var f = start; f <= target; f++) this.applyOps(f, runScripts && f === target);
+    this.frame = target;
+  };
+
+  // One tick: move this timeline's playhead, then its children's.
+  Clip.prototype.advance = function () {
+    var children = Array.from(this.list.values());
+    if (this.frames && this.playing && this.frames.length > 1) {
+      var next = this.frame + 1 >= this.frames.length ? 0 : this.frame + 1;
+      this.gotoFrame(next, true);
+    }
+    children.forEach(function (c) { if (!c.removed && c.frames) c.advance(); });
+  };
+
+  Clip.prototype.dispatch = function (event, skip) {
+    var children = Array.from(this.list.values());
+    children.forEach(function (c) { if (!c.removed) c.dispatch(event, skip); });
+    if (this.removed || (skip && skip.has(this))) return;
+    if (this.events && this.events[event]) this.player.run(this, this.events[event]);
+    var handler = this.vars[key(this, "on" + event.charAt(0).toUpperCase() + event.slice(1))];
+    if (typeof handler === "function") this.player.call(this, handler);
+  };
+
+  /* properties, as ActionScript sees them */
+
+  Clip.prototype.getProps = function () {
+    var m = this.m;
+    var sx = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
+    var sy = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
+    var rot = Math.atan2(m[1], m[0]);
+    var skew = Math.atan2(-m[2], m[3]) - rot;
+    if (m[0] * m[3] - m[1] * m[2] < 0) sy = -sy;
+    return { sx: sx, sy: sy, rot: rot, skew: skew };
+  };
+
+  Clip.prototype.setProps = function (p) {
+    var r2 = p.rot + p.skew;
+    this.m = [p.sx * Math.cos(p.rot), p.sx * Math.sin(p.rot),
+      -p.sy * Math.sin(r2), p.sy * Math.cos(r2), this.m[4], this.m[5]];
+    this.transformScripted = true;
+  };
+
+  Clip.prototype.localBounds = function () {
+    var b = this.player.boundsOf(this);
+    return b;
+  };
+
+  var PROPS = {
+    _x: { get: function (c) { return c.m[4]; }, set: function (c, v) { c.m = c.m.slice(); c.m[4] = +v || 0; c.transformScripted = true; } },
+    _y: { get: function (c) { return c.m[5]; }, set: function (c, v) { c.m = c.m.slice(); c.m[5] = +v || 0; c.transformScripted = true; } },
+    _rotation: {
+      get: function (c) { return c.getProps().rot / RAD; },
+      set: function (c, v) {
+        var p = c.getProps(); v = ((+v || 0) % 360 + 540) % 360 - 180; p.rot = v * RAD; c.setProps(p);
+      }
+    },
+    _xscale: { get: function (c) { return c.getProps().sx * 100; }, set: function (c, v) { var p = c.getProps(); p.sx = (+v || 0) / 100; c.setProps(p); } },
+    _yscale: { get: function (c) { return c.getProps().sy * 100; }, set: function (c, v) { var p = c.getProps(); p.sy = (+v || 0) / 100; c.setProps(p); } },
+    _alpha: {
+      get: function (c) { return c.cx ? c.cx.mult[3] * 100 : 100; },
+      set: function (c, v) {
+        var cx = c.cx ? { mult: c.cx.mult.slice(), add: c.cx.add.slice() } : { mult: [1, 1, 1, 1], add: [0, 0, 0, 0] };
+        cx.mult[3] = (+v || 0) / 100; c.cx = cx; c.transformScripted = true;
+      }
+    },
+    _visible: { get: function (c) { return c.visible; }, set: function (c, v) { c.visible = !!v; } },
+    _name: { get: function (c) { return c.name; }, set: function (c, v) { c.name = String(v); } },
+    _currentframe: { get: function (c) { return c.frame + 1; } },
+    _totalframes: { get: function (c) { return c.totalFrames(); } },
+    _framesloaded: { get: function (c) { return c.totalFrames(); } },
+    _parent: { get: function (c) { return c.parent ? c.parent.as : undefined; } },
+    _root: { get: function (c) { return c.root().as; } },
+    _level0: { get: function (c) { return c.root().as; } },
+    _target: { get: function (c) { return c.target(); } },
+    _xmouse: { get: function (c) { var w = c.player.mouse; return invertPoint(c.worldMatrix(), w.x, w.y).x; } },
+    _ymouse: { get: function (c) { var w = c.player.mouse; return invertPoint(c.worldMatrix(), w.x, w.y).y; } },
+    _width: {
+      get: function (c) { var b = c.player.boundsIn(c, c.parent); return b ? b.xMax - b.xMin : 0; },
+      set: function (c, v) { var w = PROPS._width.get(c); if (w) PROPS._xscale.set(c, PROPS._xscale.get(c) * v / w); }
+    },
+    _height: {
+      get: function (c) { var b = c.player.boundsIn(c, c.parent); return b ? b.yMax - b.yMin : 0; },
+      set: function (c, v) { var h = PROPS._height.get(c); if (h) PROPS._yscale.set(c, PROPS._yscale.get(c) * v / h); }
+    },
+    _droptarget: { get: function () { return ""; } },
+    _url: { get: function () { return location.href; } },
+    _quality: { get: function () { return "HIGH"; }, set: function () {} },
+    _highquality: { get: function () { return 1; }, set: function () {} },
+    _focusrect: { get: function () { return true; }, set: function () {} }
+  };
+
+  /* MovieClip methods */
+
+  function M(fn) { return fn; }
+  var METHODS = {
+    play: M(function (c) { c.playing = true; }),
+    stop: M(function (c) { c.playing = false; }),
+    nextFrame: M(function (c) { c.gotoFrame(c.frame + 1, true); c.playing = false; }),
+    prevFrame: M(function (c) { c.gotoFrame(c.frame - 1, true); c.playing = false; }),
+    gotoAndPlay: M(function (c, f) { c.gotoFrame(c.player.frameIndex(c, f), true); c.playing = true; }),
+    gotoAndStop: M(function (c, f) { c.gotoFrame(c.player.frameIndex(c, f), true); c.playing = false; }),
+    duplicateMovieClip: M(function (c, name, depth) { return c.player.duplicate(c, name, depth); }),
+    removeMovieClip: M(function (c) { c.player.remove(c); }),
+    getDepth: M(function (c) { return c.depth - DYNAMIC_DEPTH; }),
+    swapDepths: M(function (c, t) {
+      var p = c.parent; if (!p) return;
+      var d = typeof t === "number" ? t + DYNAMIC_DEPTH : (unwrap(t) || {}).depth;
+      if (d === undefined) return;
+      var other = p.list.get(d);
+      p.list.delete(c.depth);
+      if (other) { p.list.set(c.depth, other); other.depth = c.depth; }
+      c.depth = d; p.list.set(d, c);
+    }),
+    createEmptyMovieClip: M(function (c, name, depth) {
+      var n = c.newChild(null, depth + DYNAMIC_DEPTH);
+      n.name = String(name);
+      c.addChild(n);
+      return n.as;
+    }),
+    attachMovie: M(function (c, linkage, name, depth) {
+      var id = c.player.scene.exports && c.player.scene.exports[linkage];
+      if (id === undefined) { console.warn("attachMovie: no linkage", linkage); return undefined; }
+      var n = c.newChild(id, depth + DYNAMIC_DEPTH);
+      n.name = String(name);
+      c.addChild(n);
+      return n.as;
+    }),
+    hitTest: M(function (c, a, b, shapeFlag) {
+      var bb = c.player.boundsIn(c, null);
+      if (!bb) return false;
+      if (typeof a === "number") {
+        return a >= bb.xMin && a <= bb.xMax && b >= bb.yMin && b <= bb.yMax;
+      }
+      var o = unwrap(a); if (!o) return false;
+      var ob = c.player.boundsIn(o, null); if (!ob) return false;
+      return bb.xMin <= ob.xMax && ob.xMin <= bb.xMax && bb.yMin <= ob.yMax && ob.yMin <= bb.yMax;
+    }),
+    getBounds: M(function (c, space) {
+      var b = c.player.boundsIn(c, space ? unwrap(space) : c);
+      return b || { xMin: 0, xMax: 0, yMin: 0, yMax: 0 };
+    }),
+    localToGlobal: M(function (c, pt) {
+      var m = c.worldMatrix(), x = pt.x, y = pt.y;
+      pt.x = m[0] * x + m[2] * y + m[4]; pt.y = m[1] * x + m[3] * y + m[5];
+    }),
+    globalToLocal: M(function (c, pt) {
+      var p = invertPoint(c.worldMatrix(), pt.x, pt.y); pt.x = p.x; pt.y = p.y;
+    }),
+    startDrag: M(function (c, lock, l, t, r, b) { c.player.startDrag(c, lock, l, t, r, b); }),
+    stopDrag: M(function (c) { c.player.drag = null; }),
+    // MX drawing API
+    clear: M(function (c) { c.drawing = null; }),
+    lineStyle: M(function (c, w, rgb, a) { cmd(c, ["style", w, rgb, a]); }),
+    beginFill: M(function (c, rgb, a) { cmd(c, ["fill", rgb, a]); }),
+    endFill: M(function (c) { cmd(c, ["end"]); }),
+    moveTo: M(function (c, x, y) { cmd(c, ["M", +x, +y]); }),
+    lineTo: M(function (c, x, y) { cmd(c, ["L", +x, +y]); }),
+    curveTo: M(function (c, cx, cy, x, y) { cmd(c, ["Q", +cx, +cy, +x, +y]); })
+  };
+
+  function cmd(c, a) { (c.drawing || (c.drawing = [])).push(a); }
+
+  /* ---------- the faces scripts see ---------- */
+
+  var FACADE = new WeakMap();
+  function unwrap(o) { return o && typeof o === "object" ? FACADE.get(o) || null : null; }
+
+  var HAS = Object.prototype.hasOwnProperty;
+
+  // Flash 6 and earlier ignore case in ActionScript names (_X is _x, Count is
+  // count); Flash 7 made them case-sensitive. key() gives the name to store
+  // and compare under.
+  function key(c, name) { return c.player.ci ? String(name).toLowerCase() : String(name); }
+
+  var METHOD_KEYS = null;
+  function methodName(c, name) {
+    if (!c.player.ci) return HAS.call(METHODS, name) ? name : null;
+    if (!METHOD_KEYS) {
+      METHOD_KEYS = Object.create(null);
+      Object.keys(METHODS).forEach(function (m) { METHOD_KEYS[m.toLowerCase()] = m; });
+    }
+    return METHOD_KEYS[name.toLowerCase()] || null;
+  }
+
+  function prop(c, name) {
+    var k = c.player.ci ? String(name).toLowerCase() : String(name);
+    return HAS.call(PROPS, k) ? PROPS[k] : null;
+  }
+
+  function lookup(c, name) {
+    var k = key(c, name);
+    if (k in c.vars) return { v: c.vars[k] };
+    var p = prop(c, name);
+    if (p) return { v: p.get(c) };
+    var m = methodName(c, name);
+    if (m) return { v: function () { return METHODS[m].apply(null, [c].concat(Array.from(arguments))); } };
+    var child = c.childByName(name);
+    if (child) return { v: child.as };
+    return null;
+  }
+
+  function assign(c, name, value) {
+    var p = prop(c, name);
+    if (p) {
+      if (p.set) p.set(c, value);
+    } else {
+      c.vars[key(c, name)] = value;
+    }
+  }
+
+  // `clip.foo` from script: variables, properties, methods, named children.
+  function makeFacade(c) {
+    var f = new Proxy(Object.create(null), {
+      get: function (_, name) {
+        if (typeof name !== "string") return undefined;
+        if (name === "toString") return function () { return c.target().replace(/\//g, ".").replace(/^\./, "_level0."); };
+        var r = lookup(c, name);
+        return r ? r.v : undefined;
+      },
+      set: function (_, name, value) { assign(c, String(name), value); return true; },
+      has: function (_, name) { return typeof name === "string" && !!lookup(c, name); },
+      deleteProperty: function (_, name) { delete c.vars[key(c, name)]; return true; }
+    });
+    FACADE.set(f, c);
+    return f;
+  }
+
+  // Name resolution for script code: clip first, then Flash globals.
+  function makeScope(c) {
+    return new Proxy(Object.create(null), {
+      has: function (_, name) { return typeof name === "string" && name !== "__with" && name !== "__this"; },
+      get: function (_, name) {
+        if (typeof name !== "string") return undefined; // Symbol.unscopables etc.
+        // Variables and properties first, then global functions: a bare
+        // duplicateMovieClip(target, ...) is the global, not this clip's method.
+        var k = key(c, name);
+        if (k in c.vars) return c.vars[k];
+        var p = prop(c, name);
+        if (p) return p.get(c);
+        var g = c.player.globals, gk = c.player.globalKeys[k];
+        if (gk !== undefined) {
+          var v = g[gk];
+          return typeof v === "function" && v.__clipFn ? function () { return v.apply(null, [c].concat(Array.from(arguments))); } : v;
+        }
+        var r = lookup(c, name);
+        if (r) return r.v;
+        if (k in c.player.globalVars) return c.player.globalVars[k];
+        // Flash 4 variables hold strings; an unset one is "" and reads as 0 in
+        // arithmetic and comparisons, which Flash 4 scripts rely on.
+        return c.player.flash4 ? 0 : undefined;
+      },
+      set: function (_, name, value) { assign(c, name, value); return true; }
+    });
+  }
+
+  /* ---------- player ---------- */
+
+  function Player(canvas, scene) {
+    this.canvas = canvas;
+    this.scene = scene;
+    this.ctx = canvas.getContext("2d");
+    this.paths = {};
+    this.queue = [];
+    this.mouse = { x: 0, y: 0, down: false };
+    this.drag = null;
+    this.keys = new Set();
+    this.globalVars = Object.create(null);
+    this.ci = (scene.version || 6) < 7;
+    this.flash4 = (scene.version || 6) <= 4;
+    this.globals = makeGlobals(this);
+    this.globalKeys = Object.create(null);
+    var gks = this.globalKeys, ci = this.ci;
+    Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
+    this.compiled = new Map();
+    this.errors = [];             // script errors, for checking a conversion
+    this.start = performance.now();
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(scene.width * dpr);
+    canvas.height = Math.round(scene.height * dpr);
+    // Shown at its Flash size, scaled down (keeping its shape) where the page is narrower.
+    canvas.style.width = scene.width + "px";
+    canvas.style.maxWidth = "100%";
+    canvas.style.height = "auto";
+    canvas.style.aspectRatio = scene.width + " / " + scene.height;
+    this.dpr = dpr;
+    this.reset();
+  }
+
+  Player.prototype.reset = function () {
+    this.queue = [];
+    this.globalVars = Object.create(null);
+    this.root = new Clip(this, "root", null);
+    this.root.name = "_level0";
+    this.root.enterFirstFrame();
+    this.flush();
+  };
+
+  Player.prototype.compile = function (src) {
+    var fn = this.compiled.get(src);
+    if (!fn) {
+      try {
+        // Not strict: `with` gives scripts Flash's scope rules.
+        fn = new Function("__with", "with (__with) {\n" + src + "\n}");
+      } catch (e) {
+        console.error("ActionScript did not compile:", e.message, "\n" + src);
+        this.errors.push("compile: " + e.message);
+        fn = function () {};
+      }
+      this.compiled.set(src, fn);
+    }
+    return fn;
+  };
+
+  Player.prototype.compileEvents = function (events) {
+    var out = {}, self = this;
+    Object.keys(events).forEach(function (k) { out[k] = self.compile(events[k]); });
+    return out;
+  };
+
+  Player.prototype.run = function (clip, fn) {
+    if (typeof fn === "string") fn = this.compile(fn);
+    try {
+      fn.call(clip.as, clip.scope);
+    } catch (e) {
+      this.reportError(clip, e);
+    }
+  };
+
+  Player.prototype.call = function (clip, fn) {
+    try { fn.call(clip.as); } catch (e) { this.reportError(clip, e); }
+  };
+
+  Player.prototype.reportError = function (clip, e) {
+    console.error("ActionScript error in " + clip.target() + ":", e);
+    if (this.errors.length < 50) this.errors.push(String((e && e.message) || e));
+  };
+
+  // Run queued load events and frame scripts, including ones they queue.
+  Player.prototype.flush = function () {
+    var guard = 0;
+    while (this.queue.length && guard++ < 100000) {
+      var item = this.queue.shift();
+      if (item.clip.removed) continue;
+      if (item.event) {
+        if (item.clip.events && item.clip.events[item.event]) this.run(item.clip, item.clip.events[item.event]);
+        var h = item.clip.vars[key(item.clip, "on" + item.event.charAt(0).toUpperCase() + item.event.slice(1))];
+        if (typeof h === "function") this.call(item.clip, h);
+      } else {
+        this.run(item.clip, item.src);
+      }
+    }
+  };
+
+  // Clips created during this tick skip their first enterFrame.
+  Player.prototype.tick = function () {
+    var before = new Set();
+    (function collect(c) { before.add(c); c.list.forEach(collect); })(this.root);
+    this.root.advance();
+    var fresh = new Set();
+    (function collect(c) { if (!before.has(c)) fresh.add(c); c.list.forEach(collect); })(this.root);
+    this.flush();
+    this.root.dispatch("enterFrame", fresh);
+    this.flush();
+    if (this.drag) this.updateDrag();
+  };
+
+  Player.prototype.frameIndex = function (clip, f) {
+    if (typeof f === "number" || /^\d+$/.test(String(f))) return Number(f) - 1;
+    var labels = this.scene.labels && this.scene.labels[String(clip.id)];
+    if (labels && String(f) in labels) return labels[String(f)];
+    return clip.frame;
+  };
+
+  Player.prototype.resolve = function (from, t) {
+    if (t && typeof t === "object") return unwrap(t);
+    if (t === undefined || t === null || t === "") return from;
+    var s = String(t), c = from;
+    if (s.charAt(0) === "/") { c = from.root(); s = s.slice(1); }
+    // Flash 4 slash paths ("../follow", "/menu/item") or dot paths ("_parent.circle")
+    var parts = s.indexOf("/") >= 0 || s === ".." ? s.split(":")[0].split("/") : s.split(".");
+    for (var i = 0; i < parts.length && c; i++) {
+      var p = parts[i], pl = p.toLowerCase();
+      if (!p || pl === "this") continue;
+      if (p === "..") c = c.parent;
+      else if (pl === "_root" || pl === "_level0") c = c.root();
+      else if (pl === "_parent") c = c.parent;
+      else c = c.childByName(p);
+    }
+    return c || null;
+  };
+
+  Player.prototype.duplicate = function (src, name, depth) {
+    var p = src.parent;
+    if (!p) return undefined;
+    var c = p.newChild(src.id, Number(depth) + DYNAMIC_DEPTH);
+    c.name = String(name);
+    c.m = src.m.slice();
+    c.cx = src.cx;
+    c.events = src.events;         // duplicates keep onClipEvent handlers
+    c.transformScripted = true;
+    if (src.drawing) c.drawing = src.drawing.slice();
+    p.addChild(c);
+    return c.as;
+  };
+
+  Player.prototype.remove = function (c) {
+    if (!c || !c.parent || c.depth < DYNAMIC_DEPTH) return; // only script-created clips can go
+    c.unload();
+    c.parent.list.delete(c.depth);
+  };
+
+  Player.prototype.startDrag = function (c, lock, l, t, r, b) {
+    var w = this.mouse, pm = c.parent ? c.parent.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var p = invertPoint(pm, w.x, w.y);
+    this.drag = {
+      clip: c, dx: lock ? 0 : c.m[4] - p.x, dy: lock ? 0 : c.m[5] - p.y,
+      rect: l === undefined ? null : [+l, +t, +r, +b]
+    };
+    this.updateDrag();
+  };
+
+  Player.prototype.updateDrag = function () {
+    var d = this.drag, c = d.clip;
+    if (c.removed) { this.drag = null; return; }
+    var pm = c.parent ? c.parent.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var p = invertPoint(pm, this.mouse.x, this.mouse.y);
+    var x = p.x + d.dx, y = p.y + d.dy;
+    if (d.rect) { x = Math.max(d.rect[0], Math.min(d.rect[2], x)); y = Math.max(d.rect[1], Math.min(d.rect[3], y)); }
+    c.m = c.m.slice(); c.m[4] = x; c.m[5] = y; c.transformScripted = true;
+  };
+
+  /* bounds (for _width, hitTest...) from shape bounds data */
+
+  Player.prototype.boundsIn = function (clip, space) {
+    var target = space ? space.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var tinv = function (x, y) { return invertPoint(target, x, y); };
+    var box = null, self = this;
+    (function walk(c) {
+      var wm = c.worldMatrix();
+      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      if (b) {
+        [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
+          var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
+          var q = tinv(gx, gy);
+          if (!box) box = { xMin: q.x, xMax: q.x, yMin: q.y, yMax: q.y };
+          else {
+            box.xMin = Math.min(box.xMin, q.x); box.xMax = Math.max(box.xMax, q.x);
+            box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
+          }
+        });
+      }
+      c.list.forEach(walk);
+    })(clip);
+    return box;
+  };
+
+  /* rendering */
+
+  Player.prototype.path = function (shapeId, i, d) {
+    var key = shapeId + ":" + i;
+    return this.paths[key] || (this.paths[key] = new Path2D(d));
+  };
+
+  Player.prototype.drawClip = function (clip, cx) {
+    var ctx = this.ctx, self = this;
+    if (clip.drawing) this.drawCommands(clip.drawing, cx);
+    var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
+    depths.forEach(function (depth) {
+      var c = clip.list.get(depth), m = c.m;
+      if (!c.visible) return;
+      var ccx = concatCx(c.cx, cx);
+      ctx.save();
+      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      if (c.shape) self.drawShape(c.id, c.shape, ccx);
+      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+      self.drawClip(c, ccx);
+      ctx.restore();
+    });
+  };
+
+  Player.prototype.drawShape = function (id, shape, cx) {
+    for (var i = 0; i < shape.length; i++) this.drawPath(shape[i], this.path(id, i, shape[i].d), cx);
+  };
+
+  // A shape tween: both outlines have the same commands, so blend their numbers.
+  var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.drawMorph = function (id, morph, t, cx) {
+    for (var i = 0; i < morph.length; i++) {
+      var p = morph[i], k = "m" + id + ":" + i;
+      var ends = this.paths[k] || (this.paths[k] = {
+        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+      });
+      var d = ends.parts[0];
+      for (var j = 0; j < ends.a.length; j++) {
+        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+      }
+      var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
+      var mixRgb = function (v) {
+        if (!v) return v;
+        var x = hexToRgb(v[0]), y = hexToRgb(v[1]);
+        return [0, 1, 2].map(function (n) { return x[n] + (y[n] - x[n]) * t; });
+      };
+      this.drawPath({
+        fill: mixRgb(p.fill), fillAlpha: mix(p.fillAlpha), evenodd: p.evenodd,
+        stroke: mixRgb(p.stroke), strokeAlpha: mix(p.strokeAlpha), width: mix(p.width),
+        cap: p.cap, join: p.join, hairline: p.hairline,
+      }, new Path2D(d), cx);
+    }
+  };
+
+  Player.prototype.drawPath = function (p, path, cx) {
+    var ctx = this.ctx;
+    {
+      if (p.fill) {
+        ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
+        ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+      }
+      if (p.stroke) {
+        ctx.strokeStyle = colour(p.stroke, p.strokeAlpha, cx);
+        ctx.lineCap = p.cap;
+        ctx.lineJoin = p.join;
+        if (p.hairline) {
+          // 1 device pixel regardless of the clip's scale: stroke the transformed path untransformed
+          var moved = new Path2D();
+          moved.addPath(path, ctx.getTransform());
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.lineWidth = this.dpr;
+          ctx.stroke(moved);
+          ctx.restore();
+        } else {
+          ctx.lineWidth = p.width;
+          ctx.stroke(path);
+        }
+      }
+    }
+  };
+
+  // Drawing API: strokes are drawn as they go, fills close on endFill.
+  Player.prototype.drawCommands = function (cmds, cx) {
+    var ctx = this.ctx, stroke = null, fill = null, fillPath = null, line = null;
+    var x = 0, y = 0;
+    function flushLine() { if (line && stroke) { applyStroke(); ctx.stroke(line); } line = null; }
+    function applyStroke() {
+      ctx.strokeStyle = colour(stroke.rgb, stroke.a, cx);
+      ctx.lineWidth = Math.max(stroke.w, 1);
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+    }
+    function endFill() {
+      if (fill && fillPath) { ctx.fillStyle = colour(fill.rgb, fill.a, cx); ctx.fill(fillPath, "evenodd"); }
+      fill = null; fillPath = null;
+    }
+    for (var i = 0; i < cmds.length; i++) {
+      var k = cmds[i];
+      switch (k[0]) {
+        case "style":
+          flushLine();
+          stroke = k[1] === undefined || k[1] === null ? null
+            : { w: +k[1] || 0, rgb: numToRgb(k[2]), a: k[3] === undefined ? 1 : k[3] / 100 };
+          break;
+        case "fill": endFill(); fill = { rgb: numToRgb(k[1]), a: k[2] === undefined ? 1 : k[2] / 100 }; fillPath = new Path2D(); fillPath.moveTo(x, y); break;
+        case "end": flushLine(); endFill(); break;
+        case "M": flushLine(); x = k[1]; y = k[2]; if (fillPath) fillPath.moveTo(x, y); break;
+        case "L": case "Q":
+          if (!line) { line = new Path2D(); line.moveTo(x, y); }
+          if (k[0] === "L") { line.lineTo(k[1], k[2]); if (fillPath) fillPath.lineTo(k[1], k[2]); x = k[1]; y = k[2]; }
+          else { line.quadraticCurveTo(k[1], k[2], k[3], k[4]); if (fillPath) fillPath.quadraticCurveTo(k[1], k[2], k[3], k[4]); x = k[3]; y = k[4]; }
+          break;
+      }
+    }
+    endFill(); flushLine();
+  };
+
+  Player.prototype.render = function () {
+    var ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.fillStyle = this.scene.bg;
+    ctx.fillRect(0, 0, this.scene.width, this.scene.height);
+    this.drawClip(this.root, null);
+  };
+
+  /* ---------- Flash global functions and objects ---------- */
+
+  function makeGlobals(player) {
+    // Functions marked __clipFn receive the calling clip first.
+    function clipFn(fn) { fn.__clipFn = true; return fn; }
+    function onTarget(name) {
+      return clipFn(function (c) {
+        var args = Array.from(arguments).slice(1);
+        return METHODS[name].apply(null, [c].concat(args));
+      });
+    }
+    var Key = {
+      BACKSPACE: 8, TAB: 9, ENTER: 13, SHIFT: 16, CONTROL: 17, CAPSLOCK: 20, ESCAPE: 27, SPACE: 32,
+      PGUP: 33, PGDN: 34, END: 35, HOME: 36, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, INSERT: 45, DELETEKEY: 46,
+      isDown: function (k) { return player.keys.has(k); },
+      getCode: function () { return player.lastKey || 0; },
+      getAscii: function () { return player.lastAscii || 0; }
+    };
+    return {
+      // Flash 6 and earlier: Number(undefined) is 0, not NaN
+      Math: Math, Number: player.ci ? function (v) { return v == null ? 0 : Number(v); } : Number, String: String, Boolean: Boolean, Array: Array, Object: Object,
+      Date: Date, Function: Function, NaN: NaN, Infinity: Infinity, undefined: undefined,
+      parseInt: parseInt, parseFloat: parseFloat, isNaN: isNaN, isFinite: isFinite,
+      escape: escape, unescape: unescape,
+      setInterval: setInterval.bind(window), clearInterval: clearInterval.bind(window),
+      Key: Key,
+      Mouse: { hide: function () { player.canvas.style.cursor = "none"; }, show: function () { player.canvas.style.cursor = ""; } },
+      Stage: { get width() { return player.scene.width; }, get height() { return player.scene.height; }, scaleMode: "showAll", align: "" },
+      _global: player.globalVars,
+      trace: function (v) { console.log("[trace]", v); },
+      random: function (n) { return Math.floor(Math.random() * n); },
+      int: function (n) { return Math.trunc(Number(n)) || 0; },
+      getTimer: function () { return Math.round(performance.now() - player.start); },
+      chr: function (n) { return String.fromCharCode(n); },
+      ord: function (s) { return String(s).charCodeAt(0); },
+      length: function (s) { return String(s).length; },
+      substring: function (s, i, n) { return String(s).substr(i - 1, n); },
+      mbchr: function (n) { return String.fromCharCode(n); },
+      mbord: function (s) { return String(s).charCodeAt(0); },
+      mblength: function (s) { return String(s).length; },
+      mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
+      getURL: function (url, win) { window.open(url, win || "_self"); },
+      fscommand: function () {},
+      play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
+      gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
+      stopDrag: clipFn(function () { player.drag = null; }),
+      startDrag: clipFn(function (c, t, lock, l, tp, r, b) {
+        var o = player.resolve(c, t); if (o) player.startDrag(o, lock, l, tp, r, b);
+      }),
+      duplicateMovieClip: clipFn(function (c, t, name, depth) {
+        var o = player.resolve(c, t); return o ? player.duplicate(o, name, depth) : undefined;
+      }),
+      removeMovieClip: clipFn(function (c, t) { player.remove(player.resolve(c, t)); }),
+      setProperty: clipFn(function (c, t, name, v) {
+        var o = player.resolve(c, t), p = o && prop(o, name); if (p && p.set) p.set(o, v);
+      }),
+      getProperty: clipFn(function (c, t, name) {
+        var o = player.resolve(c, t), p = o && prop(o, name); return p ? p.get(o) : undefined;
+      }),
+      eval: clipFn(function (c, s) {
+        s = String(s);
+        var dot = Math.max(s.lastIndexOf("."), s.lastIndexOf(":"));
+        if (dot < 0) {
+          var r = lookup(c, s); if (r) return r.v;
+          var o = player.resolve(c, s); return o ? o.as : undefined;
+        }
+        var owner = player.resolve(c, s.slice(0, dot)); if (!owner) return undefined;
+        var r2 = lookup(owner, s.slice(dot + 1)); return r2 ? r2.v : undefined;
+      }),
+      // Flash 4 set("path:name", value): set a variable, optionally on another clip
+      set: clipFn(function (c, name, v) {
+        var s = String(name), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+        var owner = at < 0 ? c : player.resolve(c, s.slice(0, at) || "/");
+        if (owner) assign(owner, at < 0 ? s : s.slice(at + 1), v);
+      }),
+      targetPath: function (t) { var o = unwrap(t); return o ? o.target() : ""; },
+      // Flash 4 call("path:frame"): run that frame's scripts without going there
+      call: clipFn(function (c, f) {
+        var s = String(f), at = s.lastIndexOf(":");
+        var owner = at < 0 ? c : player.resolve(c, s.slice(0, at) || "/");
+        if (!owner || !owner.frames) return;
+        var i = player.frameIndex(owner, at < 0 ? s : s.slice(at + 1));
+        (owner.frames[i] || []).forEach(function (op) { if (op.op === "script") player.run(owner, op.src); });
+      }),
+      __scope: clipFn(function (c, t) { var o = player.resolve(c, t); return o ? o.scope : c.scope; }),
+      updateAfterEvent: function () {},
+      toggleHighQuality: function () {},
+      stopAllSounds: function () {},
+      loadMovie: function () { console.warn("loadMovie not supported"); },
+      loadVariables: function () { console.warn("loadVariables not supported"); },
+      unloadMovie: function () {}
+    };
+  }
+
+  /* ---------- input ---------- */
+
+  function hookInput(player) {
+    var canvas = player.canvas;
+    function pos(e) {
+      var r = canvas.getBoundingClientRect();
+      player.mouse.x = (e.clientX - r.left) * player.scene.width / r.width;
+      player.mouse.y = (e.clientY - r.top) * player.scene.height / r.height;
+    }
+    window.addEventListener("mousemove", function (e) {
+      pos(e);
+      if (player.drag) player.updateDrag();
+      player.root.dispatch("mouseMove"); player.flush();
+    });
+    canvas.addEventListener("mousedown", function (e) {
+      pos(e); player.mouse.down = true;
+      player.root.dispatch("mouseDown"); player.flush();
+    });
+    window.addEventListener("mouseup", function (e) {
+      pos(e); player.mouse.down = false;
+      player.root.dispatch("mouseUp"); player.flush();
+    });
+    window.addEventListener("keydown", function (e) {
+      player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
+      player.root.dispatch("keyDown"); player.flush();
+    });
+    window.addEventListener("keyup", function (e) {
+      player.keys.delete(e.keyCode);
+      player.root.dispatch("keyUp"); player.flush();
+    });
+  }
+
+  function play(canvas, scene) {
+    var player = new Player(canvas, scene);
+    var step = 1000 / scene.fps, last = performance.now(), acc = 0, paused = false;
+    if (scene.warnings && scene.warnings.length) {
+      console.warn("[" + scene.name + "] not yet supported:\n  " + scene.warnings.join("\n  "));
+    }
+    hookInput(player);
+    player.render();
+    function frame(now) {
+      if (!paused) {
+        acc += Math.min(now - last, 250);
+        while (acc >= step) { player.tick(); acc -= step; }
+        player.render();
+      }
+      last = now;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return {
+      player: player,
+      errors: player.errors,
+      get root() { return player.root.as; },
+      pause: function () { paused = true; },
+      resume: function () { paused = false; },
+      gotoFrame: function (n) { // n ticks from a fresh start, for comparisons
+        paused = true;
+        player.reset();
+        for (var i = 1; i < n; i++) player.tick();
+        player.render();
+      }
+    };
+  }
+
+  return { play: play };
+})();
+
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"shapes2","version":6,"width":360.0,"height":240.0,"fps":30.0,"bg":"#ffffff","shapes":{"1":[{"d":"M199.5 60.25 Q199.0 68.4 208.15 66.9 217.3 65.35 222.45 70.5 227.6 75.6 235.65 66.45 242.1 59.1 224.4 87.45 284.15 54.55 253.45 76.05 242.8 83.5 234.15 89.9 239.15 88.75 236.05 91.5 229.9 96.95 237.5 102.35 245.05 107.75 245.05 115.0 245.05 122.25 257.2 121.5 267.0 120.85 234.45 128.35 299.95 147.35 263.05 140.85 L239.55 137.0 Q243.9 139.7 239.8 139.5 231.6 139.0 233.15 148.15 234.65 157.3 229.55 162.45 224.4 167.6 233.55 175.65 240.9 182.1 212.55 164.4 245.45 224.15 223.95 193.45 L210.15 174.15 Q211.25 179.15 208.5 176.05 203.05 169.9 197.65 177.5 192.25 185.05 185.0 185.05 177.75 185.05 178.55 197.2 179.15 207.0 171.65 174.4 152.65 239.95 159.15 203.05 L163.05 179.55 Q160.3 183.9 160.55 179.8 161.0 171.6 151.85 173.15 142.7 174.65 137.55 169.55 132.4 164.4 124.4 173.55 117.9 180.9 135.65 152.55 75.85 185.45 106.55 163.95 L125.9 150.15 Q120.85 151.25 123.95 148.5 130.1 143.05 122.55 137.65 114.95 132.25 114.95 125.0 114.95 117.75 102.8 118.55 93.0 119.15 125.6 111.65 60.05 92.65 97.0 99.15 L120.45 103.05 Q116.1 100.3 120.25 100.55 128.4 101.0 126.9 91.85 125.35 82.7 130.5 77.55 135.6 72.4 126.45 64.4 119.1 57.9 147.45 75.6 114.55 15.85 136.05 46.55 143.5 57.2 149.9 65.9 148.75 60.85 151.5 63.95 156.95 70.1 162.35 62.55 167.75 54.95 175.0 54.95 182.25 54.95 181.5 42.8 180.85 33.0 188.35 65.6 207.35 0.05 200.85 37.0 198.6 49.8 197.0 60.45 199.7 56.1 199.5 60.25 M191.3 69.65 Q189.9 70.65 188.2 70.6 186.5 70.55 185.2 69.45 183.85 68.35 183.5 66.7 L181.45 58.05 Q178.85 59.9 175.0 59.95 170.15 60.2 166.45 65.45 162.15 71.4 157.6 71.65 154.55 72.25 151.65 70.6 L149.55 69.1 150.55 70.85 151.8 73.2 Q152.65 74.7 152.4 76.4 152.1 78.05 150.85 79.25 149.6 80.4 147.95 80.6 146.25 80.75 144.8 79.85 L137.25 75.2 Q136.7 78.35 134.0 81.1 130.75 84.7 131.8 91.05 133.0 98.3 129.95 101.65 128.3 104.25 125.0 105.15 L122.45 105.55 124.4 106.1 127.0 106.85 Q128.6 107.35 129.65 108.75 130.65 110.1 130.6 111.8 130.55 113.5 129.45 114.8 128.35 116.15 126.7 116.55 L118.05 118.55 Q119.9 121.15 119.95 125.0 120.2 129.85 125.45 133.6 131.4 137.85 131.65 142.45 132.25 145.45 130.55 148.4 L129.1 150.45 130.85 149.5 133.25 148.2 Q134.75 147.35 136.4 147.6 138.05 147.85 139.25 149.15 140.45 150.35 140.6 152.05 140.8 153.75 139.9 155.2 L135.2 162.75 Q138.35 163.3 141.1 166.0 144.7 169.25 151.05 168.2 158.3 167.0 161.65 170.05 164.25 171.7 165.15 175.05 L165.55 177.55 166.1 175.6 166.85 173.0 Q167.35 171.35 168.75 170.35 170.1 169.35 171.8 169.4 173.5 169.45 174.8 170.55 176.15 171.6 176.55 173.3 L178.55 181.95 Q181.15 180.1 185.0 180.05 189.85 179.8 193.6 174.6 197.85 168.6 202.45 168.4 205.45 167.75 208.4 169.45 L210.45 170.95 209.5 169.15 208.2 166.8 Q207.35 165.25 207.6 163.6 207.85 161.95 209.15 160.75 210.35 159.55 212.05 159.4 213.75 159.2 215.2 160.15 L222.75 164.85 Q223.3 161.65 226.0 158.95 229.25 155.3 228.2 149.0 227.0 141.7 230.05 138.35 231.7 135.75 235.05 134.9 L237.6 134.5 235.6 133.9 233.05 133.15 Q231.4 132.65 230.4 131.3 229.35 129.9 229.45 128.2 229.45 126.5 230.55 125.2 231.65 123.85 233.3 123.5 L241.95 121.45 Q240.1 118.85 240.05 115.0 239.8 110.15 234.6 106.45 228.6 102.15 228.4 97.6 227.75 94.55 229.45 91.65 230.05 90.55 231.0 89.5 L229.15 90.5 226.8 91.8 Q225.3 92.65 223.65 92.4 221.95 92.1 220.8 90.85 219.6 89.6 219.45 87.95 219.25 86.25 220.15 84.8 L224.85 77.25 Q221.65 76.7 218.95 74.0 215.3 70.75 209.0 71.8 201.7 73.0 198.35 69.95 195.75 68.3 194.9 65.0 194.55 63.8 194.5 62.45 L193.9 64.4 193.15 67.0 Q192.65 68.6 191.3 69.65","fill":"#8c0325","fillAlpha":1.0,"evenodd":true}],"2":[{"d":"M28.15 -53.1 Q37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1","fill":"#8c0325","fillAlpha":1.0,"evenodd":true},{"d":"M27.75 -27.75 Q16.25 -39.25 0.0 -39.25 -16.25 -39.25 -27.75 -27.75 -39.25 -16.25 -39.25 0.0 -39.25 16.25 -27.75 27.75 -16.25 39.25 0.0 39.25 16.25 39.25 27.75 27.75 39.25 16.25 39.25 0.0 39.25 -16.25 27.75 -27.75 M28.5 -28.45 Q40.25 -16.7 40.25 0.0 40.25 16.7 28.5 28.5 16.7 40.25 0.0 40.25 -16.7 40.25 -28.45 28.5 -40.25 16.7 -40.25 0.0 -40.25 -16.7 -28.45 -28.45 -16.7 -40.25 0.0 -40.25 16.7 -40.25 28.5 -28.45","fill":"#333333","fillAlpha":1.0,"evenodd":true},{"d":"M27.75 -27.75 Q39.25 -16.25 39.25 0.0 39.25 16.25 27.75 27.75 16.25 39.25 0.0 39.25 -16.25 39.25 -27.75 27.75 -39.25 16.25 -39.25 0.0 -39.25 -16.25 -27.75 -27.75 -16.25 -39.25 0.0 -39.25 16.25 -39.25 27.75 -27.75","fill":"#000000","fillAlpha":1.0,"evenodd":true},{"d":"M29.2 -29.15 Q41.25 -17.1 41.25 0.0 41.25 17.1 29.2 29.2 17.1 41.25 0.0 41.25 -17.1 41.25 -29.15 29.2 -41.25 17.1 -41.25 0.0 -41.25 -17.1 -29.15 -29.15 -17.1 -41.25 0.0 -41.25 17.1 -41.25 29.2 -29.15 M28.5 -28.45 Q16.7 -40.25 0.0 -40.25 -16.7 -40.25 -28.45 -28.45 -40.25 -16.7 -40.25 0.0 -40.25 16.7 -28.45 28.5 -16.7 40.25 0.0 40.25 16.7 40.25 28.5 28.5 40.25 16.7 40.25 0.0 40.25 -16.7 28.5 -28.45","fill":"#666666","fillAlpha":1.0,"evenodd":true},{"d":"M29.9 -29.85 Q42.25 -17.5 42.25 0.0 42.25 17.5 29.9 29.9 17.5 42.25 0.0 42.25 -17.5 42.25 -29.85 29.9 -42.25 17.5 -42.25 0.0 -42.25 -17.5 -29.85 -29.85 -17.5 -42.25 0.0 -42.25 17.5 -42.25 29.9 -29.85 M29.2 -29.15 Q17.1 -41.25 0.0 -41.25 -17.1 -41.25 -29.15 -29.15 -41.25 -17.1 -41.25 0.0 -41.25 17.1 -29.15 29.2 -17.1 41.25 0.0 41.25 17.1 41.25 29.2 29.2 41.25 17.1 41.25 0.0 41.25 -17.1 29.2 -29.15","fill":"#999999","fillAlpha":1.0,"evenodd":true},{"d":"M30.6 -30.55 Q43.25 -17.9 43.25 0.0 43.25 17.9 30.6 30.6 17.9 43.25 0.0 43.25 -17.9 43.25 -30.55 30.6 -43.25 17.9 -43.25 0.0 -43.25 -17.9 -30.55 -30.55 -17.9 -43.25 0.0 -43.25 17.9 -43.25 30.6 -30.55 M29.9 -29.85 Q17.5 -42.25 0.0 -42.25 -17.5 -42.25 -29.85 -29.85 -42.25 -17.5 -42.25 0.0 -42.25 17.5 -29.85 29.9 -17.5 42.25 0.0 42.25 17.5 42.25 29.9 29.9 42.25 17.5 42.25 0.0 42.25 -17.5 29.9 -29.85","fill":"#cccccc","fillAlpha":1.0,"evenodd":true},{"d":"M27.05 -27.05 Q38.25 -15.85 38.25 0.0 38.25 15.85 27.05 27.05 15.85 38.25 0.0 38.25 -15.85 38.25 -27.05 27.05 -38.25 15.85 -38.25 0.0 -38.25 -15.85 -27.05 -27.05 -15.85 -38.25 0.0 -38.25 15.85 -38.25 27.05 -27.05","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true},{"d":"M28.15 -53.1 Q37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 M27.05 -27.05 Q15.85 -38.25 0.0 -38.25 -15.85 -38.25 -27.05 -27.05 -38.25 -15.85 -38.25 0.0 -38.25 15.85 -27.05 27.05 -15.85 38.25 0.0 38.25 15.85 38.25 27.05 27.05 38.25 15.85 38.25 0.0 38.25 -15.85 27.05 -27.05","fill":"url(#gradient1)","fillAlpha":1.0,"evenodd":true},{"d":"M28.15 -53.1 Q37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 Z","stroke":"#dc9203","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}],"3":[{"d":"M27.05 -27.05 Q38.25 -15.85 38.25 0.0 38.25 15.85 27.05 27.05 15.85 38.25 0.0 38.25 -15.85 38.25 -27.05 27.05 -38.25 15.85 -38.25 0.0 -38.25 -15.85 -27.05 -27.05 -15.85 -38.25 0.0 -38.25 15.85 -38.25 27.05 -27.05","fill":"url(#gradient0)","fillAlpha":1.0,"evenodd":true},{"d":"M20.85 -83.0 Q18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0","fill":"#8c0325","fillAlpha":0.4,"evenodd":true},{"d":"M29.9 -29.85 Q42.25 -17.5 42.25 0.0 42.25 17.5 29.9 29.9 17.5 42.25 0.0 42.25 -17.5 42.25 -29.85 29.9 -42.25 17.5 -42.25 0.0 -42.25 -17.5 -29.85 -29.85 -17.5 -42.25 0.0 -42.25 17.5 -42.25 29.9 -29.85 M29.2 -29.15 Q17.1 -41.25 0.0 -41.25 -17.1 -41.25 -29.15 -29.15 -41.25 -17.1 -41.25 0.0 -41.25 17.1 -29.15 29.2 -17.1 41.25 0.0 41.25 17.1 41.25 29.2 29.2 41.25 17.1 41.25 0.0 41.25 -17.1 29.2 -29.15","fill":"#999999","fillAlpha":1.0,"evenodd":true},{"d":"M28.5 -28.45 Q16.7 -40.25 0.0 -40.25 -16.7 -40.25 -28.45 -28.45 -40.25 -16.7 -40.25 0.0 -40.25 16.7 -28.45 28.5 -16.7 40.25 0.0 40.25 16.7 40.25 28.5 28.5 40.25 16.7 40.25 0.0 40.25 -16.7 28.5 -28.45 M29.2 -29.15 Q41.25 -17.1 41.25 0.0 41.25 17.1 29.2 29.2 17.1 41.25 0.0 41.25 -17.1 41.25 -29.15 29.2 -41.25 17.1 -41.25 0.0 -41.25 -17.1 -29.15 -29.15 -17.1 -41.25 0.0 -41.25 17.1 -41.25 29.2 -29.15","fill":"#666666","fillAlpha":1.0,"evenodd":true},{"d":"M30.6 -30.55 Q43.25 -17.9 43.25 0.0 43.25 17.9 30.6 30.6 17.9 43.25 0.0 43.25 -17.9 43.25 -30.55 30.6 -43.25 17.9 -43.25 0.0 -43.25 -17.9 -30.55 -30.55 -17.9 -43.25 0.0 -43.25 17.9 -43.25 30.6 -30.55 M29.9 -29.85 Q17.5 -42.25 0.0 -42.25 -17.5 -42.25 -29.85 -29.85 -42.25 -17.5 -42.25 0.0 -42.25 17.5 -29.85 29.9 -17.5 42.25 0.0 42.25 17.5 42.25 29.9 29.9 42.25 17.5 42.25 0.0 42.25 -17.5 29.9 -29.85","fill":"#cccccc","fillAlpha":1.0,"evenodd":true},{"d":"M28.5 -28.45 Q40.25 -16.7 40.25 0.0 40.25 16.7 28.5 28.5 16.7 40.25 0.0 40.25 -16.7 40.25 -28.45 28.5 -40.25 16.7 -40.25 0.0 -40.25 -16.7 -28.45 -28.45 -16.7 -40.25 0.0 -40.25 16.7 -40.25 28.5 -28.45 M27.75 -27.75 Q16.25 -39.25 0.0 -39.25 -16.25 -39.25 -27.75 -27.75 -39.25 -16.25 -39.25 0.0 -39.25 16.25 -27.75 27.75 -16.25 39.25 0.0 39.25 16.25 39.25 27.75 27.75 39.25 16.25 39.25 0.0 39.25 -16.25 27.75 -27.75","fill":"#333333","fillAlpha":1.0,"evenodd":true},{"d":"M27.75 -27.75 Q39.25 -16.25 39.25 0.0 39.25 16.25 27.75 27.75 16.25 39.25 0.0 39.25 -16.25 39.25 -27.75 27.75 -39.25 16.25 -39.25 0.0 -39.25 -16.25 -27.75 -27.75 -16.25 -39.25 0.0 -39.25 16.25 -39.25 27.75 -27.75","fill":"#000000","fillAlpha":1.0,"evenodd":true},{"d":"M27.05 -27.05 Q38.25 -15.85 38.25 0.0 38.25 15.85 27.05 27.05 15.85 38.25 0.0 38.25 -15.85 38.25 -27.05 27.05 -38.25 15.85 -38.25 0.0 -38.25 -15.85 -27.05 -27.05 -15.85 -38.25 0.0 -38.25 15.85 -38.25 27.05 -27.05","fill":"url(#gradient1)","fillAlpha":1.0,"evenodd":true},{"d":"M19.5 -59.75 Q19.0 -51.6 28.15 -53.1 37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 M27.05 -27.05 Q15.85 -38.25 0.0 -38.25 -15.85 -38.25 -27.05 -27.05 -38.25 -15.85 -38.25 0.0 -38.25 15.85 -27.05 27.05 -15.85 38.25 0.0 38.25 15.85 38.25 27.05 27.05 38.25 15.85 38.25 0.0 38.25 -15.85 27.05 -27.05","fill":"url(#gradient2)","fillAlpha":1.0,"evenodd":true},{"d":"M20.85 -83.0 Q18.6 -70.2 17.0 -59.55 19.7 -63.9 19.5 -59.75 19.0 -51.6 28.15 -53.1 37.3 -54.65 42.45 -49.5 47.6 -44.4 55.65 -53.55 62.1 -60.9 44.4 -32.55 104.15 -65.45 73.45 -43.95 62.8 -36.5 54.15 -30.1 59.15 -31.25 56.05 -28.5 49.9 -23.05 57.5 -17.65 65.05 -12.25 65.05 -5.0 65.05 2.25 77.2 1.5 87.0 0.85 54.45 8.35 119.95 27.35 83.05 20.85 L59.55 17.0 Q63.9 19.7 59.8 19.5 51.6 19.0 53.15 28.15 54.65 37.3 49.55 42.45 44.4 47.6 53.55 55.65 60.9 62.1 32.55 44.4 65.45 104.15 43.95 73.45 L30.15 54.15 Q31.25 59.15 28.5 56.05 23.05 49.9 17.65 57.5 12.25 65.05 5.0 65.05 -2.25 65.05 -1.45 77.2 -0.85 87.0 -8.35 54.4 -27.35 119.95 -20.85 83.05 L-16.95 59.55 Q-19.7 63.9 -19.45 59.8 -19.0 51.6 -28.15 53.15 -37.3 54.65 -42.45 49.55 -47.6 44.4 -55.6 53.55 -62.1 60.9 -44.35 32.55 -104.15 65.45 -73.45 43.95 L-54.1 30.15 Q-59.15 31.25 -56.05 28.5 -49.9 23.05 -57.45 17.65 -65.05 12.25 -65.05 5.0 -65.05 -2.25 -77.2 -1.45 -87.0 -0.85 -54.4 -8.35 -119.95 -27.35 -83.0 -20.85 L-59.55 -16.95 Q-63.9 -19.7 -59.75 -19.45 -51.6 -19.0 -53.1 -28.15 -54.65 -37.3 -49.5 -42.45 -44.4 -47.6 -53.55 -55.6 -60.9 -62.1 -32.55 -44.4 -65.45 -104.15 -43.95 -73.45 L-30.1 -54.1 Q-31.25 -59.15 -28.5 -56.05 -23.05 -49.9 -17.65 -57.45 -12.25 -65.05 -5.0 -65.05 2.25 -65.05 1.5 -77.2 0.85 -87.0 8.35 -54.4 27.35 -119.95 20.85 -83.0 Z","stroke":"#dc9203","strokeAlpha":1.0,"width":1.0,"cap":"round","join":"round"}]},"morphs":{},"bounds":{"1":[83.7,23.7,276.35,216.35],"2":[-96.8,-96.8,96.85,96.85],"3":[-96.8,-96.8,96.85,96.85]},"sprites":{},"labels":{},"root":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":6,"id":2,"m":[1,0,0,1,180.0,120.0]},{"op":"place","depth":12,"id":3,"m":[0.3772583,0,0,0.3772583,180.0,120.0],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]}},{"op":"place","depth":18,"id":3,"m":[0.3772583,0,0,0.3772583,180.0,120.0],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]}},{"op":"place","depth":24,"id":3,"m":[0.3772583,0,0,0.3772583,180.0,120.0],"cx":{"mult":[1.0,1.0,1.0,0.19921875],"add":[0,0,0,0]}}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]],"warnings":[]});
+</script>
+</body>
+</html>

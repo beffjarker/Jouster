@@ -1,0 +1,67 @@
+<div class="page-container" data-cy="old-flash-page">
+  <jstr-page-title></jstr-page-title>
+  <p class="intro">
+    The original ActionScript experiments from 2001–2002, converted from their SWF files and running in the
+    browser on a canvas: the same shapes, the same timeline and the same code. Pick one to watch it run, with its
+    decompiled ActionScript underneath.
+  </p>
+
+  <ng-container *ngIf="view$ | async as view">
+    <p class="message" *ngIf="view.failed" data-cy="old-flash-error">
+      The experiment list could not be loaded. Please try again later.
+    </p>
+    <p class="message" *ngIf="!view.failed && view.experiments.length === 0" data-cy="old-flash-empty">
+      No experiments have been converted yet.
+    </p>
+
+    <div class="layout" *ngIf="view.experiments.length > 0">
+      <nav class="experiment-list" aria-label="Flash experiments">
+        <section class="group" *ngFor="let group of view.groups; trackBy: trackByName">
+          <h2 class="group-name">{{ group.name }} <span class="group-count">{{ group.experiments.length }}</span></h2>
+          <ul>
+            <li *ngFor="let experiment of group.experiments; trackBy: trackBySlug">
+              <button
+                type="button"
+                class="experiment-card"
+                [class.selected]="experiment.slug === view.selected?.slug"
+                [attr.aria-current]="experiment.slug === view.selected?.slug ? 'true' : null"
+                (click)="select(experiment)"
+                data-cy="old-flash-item">
+                <span class="card-title">{{ experiment.title }}</span>
+                <span class="card-meta">
+                  {{ experiment.date | slice: 0 : 4 }} · Flash {{ experiment.swfVersion }} ·
+                  {{ experiment.scripts ? experiment.scripts + ' script' + (experiment.scripts === 1 ? '' : 's') : 'timeline only' }}
+                  <span
+                    class="badge"
+                    *ngIf="experiment.status === 'partial'"
+                    [title]="experiment.warnings.join('\n')">Partial</span>
+                </span>
+              </button>
+            </li>
+          </ul>
+        </section>
+      </nav>
+
+      <section class="viewer" *ngIf="view.selected as selected" [attr.aria-label]="selected.title">
+        <header class="viewer-header">
+          <div>
+            <h2 data-cy="old-flash-title">{{ selected.title }}</h2>
+            <p class="viewer-meta">
+              {{ selected.source }} · {{ selected.width }}×{{ selected.height }} · {{ selected.fps }} fps ·
+              Flash {{ selected.swfVersion }} · {{ selected.date }}
+            </p>
+          </div>
+          <a class="open-link" [href]="view.pageUrl" target="_blank" rel="noopener">Open on its own ↗</a>
+        </header>
+
+        <iframe
+          #frame
+          class="experiment-frame"
+          [src]="view.frameUrl"
+          [title]="selected.title + ' (Flash experiment)'"
+          (load)="fitFrame(frame)"
+          data-cy="old-flash-frame"></iframe>
+      </section>
+    </div>
+  </ng-container>
+</div>

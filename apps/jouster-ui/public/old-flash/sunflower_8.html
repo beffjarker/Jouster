@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sunflower_8</title>
+<script>if (window.self !== window.top) document.documentElement.classList.add("embedded");</script>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #2c3e50; background: #f5f7fa; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 20px 48px; }
+  header h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  header p { margin: 0; color: #7f8c8d; font-size: .95rem; }
+  .stage { display: flex; justify-content: center; margin: 20px 0; }
+  .stage-frame { padding: 12px; background: #fff; border-radius: 10px; box-shadow: 0 4px 16px rgba(44,62,80,.12);
+    max-width: 100%; box-sizing: border-box; }
+  canvas { display: block; }
+  .notes { margin: 0 0 20px; padding: 12px 16px; background: #fff8e1; border-left: 4px solid #f0b429; border-radius: 6px;
+    font-size: .9rem; }
+  .notes ul { margin: 6px 0 0; padding-left: 20px; }
+  h2 { font-size: 1.2rem; margin: 28px 0 8px; }
+  .lead { color: #7f8c8d; margin: 0 0 14px; font-size: .92rem; }
+  .script { margin: 0 0 16px; background: #1e1e2e; border-radius: 8px; overflow: hidden; }
+  .script h3 { margin: 0; padding: 8px 14px; font: 600 .85rem/1.4 'Segoe UI', sans-serif; color: #cdd6f4;
+    background: #313244; }
+  .script h3 small { color: #9399b2; font-weight: 400; margin-left: 6px; }
+  pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: .85rem/1.5 Consolas, 'Courier New', monospace;
+    color: #cdd6f4; tab-size: 3; }
+  .kw { color: #cba6f7; } .string { color: #a6e3a1; } .number { color: #fab387; }
+  .comment { color: #7f849c; font-style: italic; } .prop { color: #89dceb; }
+  .empty { color: #7f8c8d; font-style: italic; }
+  /* Inside a host page's iframe the host shows the title, so drop ours. */
+  html.embedded, html.embedded body { background: transparent; overflow: hidden; }
+  html.embedded header { display: none; }
+  html.embedded main { padding-top: 0; }
+  html.embedded .stage { margin-top: 0; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>sunflower_8</h1><p>sunflower/sunflower_8.swf · 300×300 · 30 fps · 1 frame · Flash 5 · 2002-09-29</p></header>
+<div class="stage"><div class="stage-frame"><canvas id="stage"></canvas></div></div>
+
+<h2>ActionScript</h2><p class="lead">The original code, decompiled from the SWF with JPEXS FFDec. The player runs this code as-is.</p><section class="script"><h3>Movie clip 7 (circle) · frame 786<small>DefineSprite_7/frame_786/DoAction.as</small></h3><pre><code><span class="prop">_parent</span>.done = <span class="number">1</span>;</code></pre></section><section class="script"><h3>Main timeline · frame 1 · instance of clip 8 at depth 4 · onClipEvent(enterFrame)<small>frame_1/PlaceObject2_8_4/CLIPACTIONRECORD onClipEvent(enterFrame).as</small></h3><pre><code><span class="kw">onClipEvent</span>(enterFrame){
+   <span class="kw">if</span>(<span class="prop">_parent</span>.done == <span class="number">0</span>)
+   {
+      <span class="kw">if</span>(<span class="number">360</span> &lt; angle)
+      {
+         angle -= <span class="number">360</span>;
+      }
+      duplicateMovieClip(<span class="prop">_parent</span>.circle,<span class="string">&quot;circle&quot;</span> + count,<span class="number">16384</span> + count);
+      angle += step;
+      <span class="prop">_parent</span>[<span class="string">&quot;circle&quot;</span> + count].<span class="prop">_rotation</span> = angle;
+      count += <span class="number">1</span>;
+   }
+}</code></pre></section><section class="script"><h3>Main timeline · frame 1 · instance of clip 8 at depth 4 · onClipEvent(load)<small>frame_1/PlaceObject2_8_4/CLIPACTIONRECORD onClipEvent(load).as</small></h3><pre><code><span class="kw">onClipEvent</span>(load){
+   count = <span class="number">1</span>;
+   angle = <span class="number">0</span>;
+   step = <span class="number">137.5</span>;
+   <span class="prop">_parent</span>.done = <span class="number">0</span>;
+}</code></pre></section>
+</main>
+<script>
+/* Minimal Flash player for canvas: timeline + ActionScript 1 runtime.
+ *
+ * Plays the JSON scene written by swf2canvas.py: shapes (SVG path strings in
+ * pixels), sprites (movie clips with their own timelines), the root timeline
+ * as display-list operations per frame, and FFDec-decompiled AS1 scripts
+ * (frame actions and onClipEvent handlers) as source strings.
+ *
+ * Scripts run close to verbatim. Each one is compiled with `with (scope)`,
+ * where scope is a Proxy that resolves names the way Flash 5/6 did: the
+ * clip's own variables, then its properties (_x, _rotation...), then its
+ * named children, then Flash's global functions. Assignments to unknown names
+ * become clip variables, as in Flash.
+ *
+ * play() returns a handle for debugging:
+ *   handle.pause(), handle.resume(), handle.gotoFrame(n) (1-based), handle.root
+ */
+var FlashPlayer = (function () {
+  "use strict";
+
+  var DYNAMIC_DEPTH = 16384; // script depth d is stored at d + 16384, as in the Flash player
+  var RAD = Math.PI / 180;
+
+  /* ---------- colour ---------- */
+
+  function hexToRgb(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function concatCx(child, parent) {
+    if (!child) return parent;
+    if (!parent) return child;
+    var mult = [], add = [];
+    for (var i = 0; i < 4; i++) {
+      mult[i] = child.mult[i] * parent.mult[i];
+      add[i] = child.add[i] * parent.mult[i] + parent.add[i];
+    }
+    return { mult: mult, add: add };
+  }
+
+  function colour(rgb, alpha, cx) {
+    var c = typeof rgb === "string" ? hexToRgb(rgb) : rgb.slice(), a = alpha * 255;
+    if (cx) {
+      for (var i = 0; i < 3; i++) c[i] = c[i] * cx.mult[i] + cx.add[i];
+      a = a * cx.mult[3] + cx.add[3];
+    }
+    var cl = function (v) { return Math.max(0, Math.min(255, Math.round(v))); };
+    return "rgba(" + cl(c[0]) + "," + cl(c[1]) + "," + cl(c[2]) + "," + cl(a) / 255 + ")";
+  }
+
+  function numToRgb(n) { n = Number(n) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+
+  /* ---------- matrices ---------- */
+
+  function mul(p, c) { // parent * child
+    return [
+      p[0] * c[0] + p[2] * c[1], p[1] * c[0] + p[3] * c[1],
+      p[0] * c[2] + p[2] * c[3], p[1] * c[2] + p[3] * c[3],
+      p[0] * c[4] + p[2] * c[5] + p[4], p[1] * c[4] + p[3] * c[5] + p[5]
+    ];
+  }
+
+  function invertPoint(m, x, y) {
+    var det = m[0] * m[3] - m[1] * m[2];
+    if (!det) return { x: 0, y: 0 };
+    x -= m[4]; y -= m[5];
+    return { x: (m[3] * x - m[2] * y) / det, y: (-m[1] * x + m[0] * y) / det };
+  }
+
+  /* ---------- display objects ---------- */
+
+  var uid = 0;
+
+  // One class for everything on the display list. Shapes just have no frames.
+  function Clip(player, id, parent) {
+    this.player = player;
+    this.id = id;                      // character id, or null for the root / empty clips
+    this.uid = ++uid;
+    this.parent = parent || null;
+    this.m = [1, 0, 0, 1, 0, 0];
+    this.cx = null;
+    this.visible = true;
+    this.name = "";
+    this.depth = 0;
+    this.vars = Object.create(null);   // ActionScript variables
+    this.events = null;                // onClipEvent handlers {name: fn}
+    this.list = new Map();             // depth -> child Clip
+    this.drawing = null;               // MovieClip drawing API commands
+    this.removed = false;
+    var key = id == null ? null : String(id);
+    this.shape = key && player.scene.shapes[key] || null;
+    this.morph = key && player.scene.morphs && player.scene.morphs[key] || null;
+    this.ratio = 0;                    // shape tween position, 0..65535
+    this.frames = key === "root" ? player.scene.root : key && player.scene.sprites[key] || null;
+    this.frame = -1;                   // 0-based current frame
+    this.playing = true;
+    this.placedFrame = -1;             // frame of the parent timeline that placed this, -1 if scripted
+    this.transformScripted = false;    // once a script moves it, the timeline stops doing so
+    this.as = makeFacade(this);
+    this.scope = makeScope(this);
+  }
+
+  Clip.prototype.totalFrames = function () { return this.frames ? this.frames.length : 1; };
+
+  Clip.prototype.root = function () {
+    var c = this;
+    while (c.parent) c = c.parent;
+    return c;
+  };
+
+  Clip.prototype.worldMatrix = function () {
+    var m = this.m, c = this.parent;
+    while (c) { m = mul(c.m, m); c = c.parent; }
+    return m;
+  };
+
+  Clip.prototype.target = function () {
+    if (!this.parent) return "/";
+    var parts = [], c = this;
+    while (c.parent) { parts.unshift(c.name); c = c.parent; }
+    return "/" + parts.join("/");
+  };
+
+  Clip.prototype.childByName = function (name) {
+    var found = null;
+    var want = key(this, name);
+    this.list.forEach(function (c) { if (!found && key(c, c.name) === want) found = c; });
+    return found;
+  };
+
+  /* timeline */
+
+  Clip.prototype.newChild = function (id, depth) {
+    var c = new Clip(this.player, id, this);
+    c.depth = depth;
+    c.name = "instance" + c.uid;
+    return c;
+  };
+
+  // Put a new child on the display list and run its first frame.
+  Clip.prototype.addChild = function (c) {
+    var old = this.list.get(c.depth);
+    if (old) old.unload();
+    this.list.set(c.depth, c);
+    c.enterFirstFrame();
+  };
+
+  Clip.prototype.enterFirstFrame = function () {
+    if (this.frames) this.gotoFrame(0, true);
+    this.player.queue.push({ clip: this, event: "load" });
+  };
+
+  Clip.prototype.unload = function () {
+    this.removed = true;
+    if (this.events && this.events.unload) this.player.run(this, this.events.unload);
+    this.list.forEach(function (c) { c.unload(); });
+  };
+
+  Clip.prototype.applyOps = function (frame, runScripts) {
+    var ops = this.frames[frame];
+    for (var i = 0; i < ops.length; i++) {
+      var op = ops[i];
+      if (op.op === "remove") {
+        var r = this.list.get(op.depth);
+        if (r) { r.unload(); this.list.delete(op.depth); }
+      } else if (op.op === "script") {
+        if (runScripts) this.player.queue.push({ clip: this, src: op.src });
+      } else if (op.op === "place") {
+        var prev = this.list.get(op.depth), c;
+        if (op.move && prev) {
+          c = prev;
+          if (op.id !== undefined && op.id !== prev.id) { // swap the character, keep the rest
+            c = this.newChild(op.id, op.depth);
+            c.m = prev.m; c.cx = prev.cx; c.name = prev.name; c.placedFrame = prev.placedFrame; c.ratio = prev.ratio;
+            prev.unload();
+            this.list.set(op.depth, c);
+            c.enterFirstFrame();
+          }
+        } else if (prev && !op.move && prev.placedFrame === frame && prev.id === op.id) {
+          c = prev; // still the same instance when a timeline loops back to it
+        } else {
+          c = this.newChild(op.id, op.depth);
+          c.placedFrame = frame;
+          if (op.name) c.name = op.name;
+          if (op.events) c.events = this.player.compileEvents(op.events);
+          if (op.m) c.m = op.m;
+          if (op.cx) c.cx = op.cx;
+          if (op.ratio !== undefined) c.ratio = op.ratio;
+          this.addChild(c);
+          continue;
+        }
+        if (op.m && !c.transformScripted) c.m = op.m;
+        if (op.cx && !c.transformScripted) c.cx = op.cx;
+        if (op.ratio !== undefined) c.ratio = op.ratio;
+        if (op.name) c.name = op.name;
+      }
+    }
+  };
+
+  // Jump to a 0-based frame. Going backwards rebuilds the timeline's objects
+  // from frame 0, keeping script-created clips, as the Flash player does.
+  Clip.prototype.gotoFrame = function (target, runScripts) {
+    if (!this.frames) return;
+    target = Math.max(0, Math.min(this.frames.length - 1, target));
+    if (target === this.frame) return;
+    var start = this.frame + 1;
+    if (target < this.frame) {
+      var self = this;
+      Array.from(this.list.keys()).forEach(function (d) {
+        var c = self.list.get(d);
+        if (d < DYNAMIC_DEPTH && c.placedFrame > 0) { c.unload(); self.list.delete(d); }
+      });
+      start = 0;
+    }
+    for (var f = start; f <= target; f++) this.applyOps(f, runScripts && f === target);
+    this.frame = target;
+  };
+
+  // One tick: move this timeline's playhead, then its children's.
+  Clip.prototype.advance = function () {
+    var children = Array.from(this.list.values());
+    if (this.frames && this.playing && this.frames.length > 1) {
+      var next = this.frame + 1 >= this.frames.length ? 0 : this.frame + 1;
+      this.gotoFrame(next, true);
+    }
+    children.forEach(function (c) { if (!c.removed && c.frames) c.advance(); });
+  };
+
+  Clip.prototype.dispatch = function (event, skip) {
+    var children = Array.from(this.list.values());
+    children.forEach(function (c) { if (!c.removed) c.dispatch(event, skip); });
+    if (this.removed || (skip && skip.has(this))) return;
+    if (this.events && this.events[event]) this.player.run(this, this.events[event]);
+    var handler = this.vars[key(this, "on" + event.charAt(0).toUpperCase() + event.slice(1))];
+    if (typeof handler === "function") this.player.call(this, handler);
+  };
+
+  /* properties, as ActionScript sees them */
+
+  Clip.prototype.getProps = function () {
+    var m = this.m;
+    var sx = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
+    var sy = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
+    var rot = Math.atan2(m[1], m[0]);
+    var skew = Math.atan2(-m[2], m[3]) - rot;
+    if (m[0] * m[3] - m[1] * m[2] < 0) sy = -sy;
+    return { sx: sx, sy: sy, rot: rot, skew: skew };
+  };
+
+  Clip.prototype.setProps = function (p) {
+    var r2 = p.rot + p.skew;
+    this.m = [p.sx * Math.cos(p.rot), p.sx * Math.sin(p.rot),
+      -p.sy * Math.sin(r2), p.sy * Math.cos(r2), this.m[4], this.m[5]];
+    this.transformScripted = true;
+  };
+
+  Clip.prototype.localBounds = function () {
+    var b = this.player.boundsOf(this);
+    return b;
+  };
+
+  var PROPS = {
+    _x: { get: function (c) { return c.m[4]; }, set: function (c, v) { c.m = c.m.slice(); c.m[4] = +v || 0; c.transformScripted = true; } },
+    _y: { get: function (c) { return c.m[5]; }, set: function (c, v) { c.m = c.m.slice(); c.m[5] = +v || 0; c.transformScripted = true; } },
+    _rotation: {
+      get: function (c) { return c.getProps().rot / RAD; },
+      set: function (c, v) {
+        var p = c.getProps(); v = ((+v || 0) % 360 + 540) % 360 - 180; p.rot = v * RAD; c.setProps(p);
+      }
+    },
+    _xscale: { get: function (c) { return c.getProps().sx * 100; }, set: function (c, v) { var p = c.getProps(); p.sx = (+v || 0) / 100; c.setProps(p); } },
+    _yscale: { get: function (c) { return c.getProps().sy * 100; }, set: function (c, v) { var p = c.getProps(); p.sy = (+v || 0) / 100; c.setProps(p); } },
+    _alpha: {
+      get: function (c) { return c.cx ? c.cx.mult[3] * 100 : 100; },
+      set: function (c, v) {
+        var cx = c.cx ? { mult: c.cx.mult.slice(), add: c.cx.add.slice() } : { mult: [1, 1, 1, 1], add: [0, 0, 0, 0] };
+        cx.mult[3] = (+v || 0) / 100; c.cx = cx; c.transformScripted = true;
+      }
+    },
+    _visible: { get: function (c) { return c.visible; }, set: function (c, v) { c.visible = !!v; } },
+    _name: { get: function (c) { return c.name; }, set: function (c, v) { c.name = String(v); } },
+    _currentframe: { get: function (c) { return c.frame + 1; } },
+    _totalframes: { get: function (c) { return c.totalFrames(); } },
+    _framesloaded: { get: function (c) { return c.totalFrames(); } },
+    _parent: { get: function (c) { return c.parent ? c.parent.as : undefined; } },
+    _root: { get: function (c) { return c.root().as; } },
+    _level0: { get: function (c) { return c.root().as; } },
+    _target: { get: function (c) { return c.target(); } },
+    _xmouse: { get: function (c) { var w = c.player.mouse; return invertPoint(c.worldMatrix(), w.x, w.y).x; } },
+    _ymouse: { get: function (c) { var w = c.player.mouse; return invertPoint(c.worldMatrix(), w.x, w.y).y; } },
+    _width: {
+      get: function (c) { var b = c.player.boundsIn(c, c.parent); return b ? b.xMax - b.xMin : 0; },
+      set: function (c, v) { var w = PROPS._width.get(c); if (w) PROPS._xscale.set(c, PROPS._xscale.get(c) * v / w); }
+    },
+    _height: {
+      get: function (c) { var b = c.player.boundsIn(c, c.parent); return b ? b.yMax - b.yMin : 0; },
+      set: function (c, v) { var h = PROPS._height.get(c); if (h) PROPS._yscale.set(c, PROPS._yscale.get(c) * v / h); }
+    },
+    _droptarget: { get: function () { return ""; } },
+    _url: { get: function () { return location.href; } },
+    _quality: { get: function () { return "HIGH"; }, set: function () {} },
+    _highquality: { get: function () { return 1; }, set: function () {} },
+    _focusrect: { get: function () { return true; }, set: function () {} }
+  };
+
+  /* MovieClip methods */
+
+  function M(fn) { return fn; }
+  var METHODS = {
+    play: M(function (c) { c.playing = true; }),
+    stop: M(function (c) { c.playing = false; }),
+    nextFrame: M(function (c) { c.gotoFrame(c.frame + 1, true); c.playing = false; }),
+    prevFrame: M(function (c) { c.gotoFrame(c.frame - 1, true); c.playing = false; }),
+    gotoAndPlay: M(function (c, f) { c.gotoFrame(c.player.frameIndex(c, f), true); c.playing = true; }),
+    gotoAndStop: M(function (c, f) { c.gotoFrame(c.player.frameIndex(c, f), true); c.playing = false; }),
+    duplicateMovieClip: M(function (c, name, depth) { return c.player.duplicate(c, name, depth); }),
+    removeMovieClip: M(function (c) { c.player.remove(c); }),
+    getDepth: M(function (c) { return c.depth - DYNAMIC_DEPTH; }),
+    swapDepths: M(function (c, t) {
+      var p = c.parent; if (!p) return;
+      var d = typeof t === "number" ? t + DYNAMIC_DEPTH : (unwrap(t) || {}).depth;
+      if (d === undefined) return;
+      var other = p.list.get(d);
+      p.list.delete(c.depth);
+      if (other) { p.list.set(c.depth, other); other.depth = c.depth; }
+      c.depth = d; p.list.set(d, c);
+    }),
+    createEmptyMovieClip: M(function (c, name, depth) {
+      var n = c.newChild(null, depth + DYNAMIC_DEPTH);
+      n.name = String(name);
+      c.addChild(n);
+      return n.as;
+    }),
+    attachMovie: M(function (c, linkage, name, depth) {
+      var id = c.player.scene.exports && c.player.scene.exports[linkage];
+      if (id === undefined) { console.warn("attachMovie: no linkage", linkage); return undefined; }
+      var n = c.newChild(id, depth + DYNAMIC_DEPTH);
+      n.name = String(name);
+      c.addChild(n);
+      return n.as;
+    }),
+    hitTest: M(function (c, a, b, shapeFlag) {
+      var bb = c.player.boundsIn(c, null);
+      if (!bb) return false;
+      if (typeof a === "number") {
+        return a >= bb.xMin && a <= bb.xMax && b >= bb.yMin && b <= bb.yMax;
+      }
+      var o = unwrap(a); if (!o) return false;
+      var ob = c.player.boundsIn(o, null); if (!ob) return false;
+      return bb.xMin <= ob.xMax && ob.xMin <= bb.xMax && bb.yMin <= ob.yMax && ob.yMin <= bb.yMax;
+    }),
+    getBounds: M(function (c, space) {
+      var b = c.player.boundsIn(c, space ? unwrap(space) : c);
+      return b || { xMin: 0, xMax: 0, yMin: 0, yMax: 0 };
+    }),
+    localToGlobal: M(function (c, pt) {
+      var m = c.worldMatrix(), x = pt.x, y = pt.y;
+      pt.x = m[0] * x + m[2] * y + m[4]; pt.y = m[1] * x + m[3] * y + m[5];
+    }),
+    globalToLocal: M(function (c, pt) {
+      var p = invertPoint(c.worldMatrix(), pt.x, pt.y); pt.x = p.x; pt.y = p.y;
+    }),
+    startDrag: M(function (c, lock, l, t, r, b) { c.player.startDrag(c, lock, l, t, r, b); }),
+    stopDrag: M(function (c) { c.player.drag = null; }),
+    // MX drawing API
+    clear: M(function (c) { c.drawing = null; }),
+    lineStyle: M(function (c, w, rgb, a) { cmd(c, ["style", w, rgb, a]); }),
+    beginFill: M(function (c, rgb, a) { cmd(c, ["fill", rgb, a]); }),
+    endFill: M(function (c) { cmd(c, ["end"]); }),
+    moveTo: M(function (c, x, y) { cmd(c, ["M", +x, +y]); }),
+    lineTo: M(function (c, x, y) { cmd(c, ["L", +x, +y]); }),
+    curveTo: M(function (c, cx, cy, x, y) { cmd(c, ["Q", +cx, +cy, +x, +y]); })
+  };
+
+  function cmd(c, a) { (c.drawing || (c.drawing = [])).push(a); }
+
+  /* ---------- the faces scripts see ---------- */
+
+  var FACADE = new WeakMap();
+  function unwrap(o) { return o && typeof o === "object" ? FACADE.get(o) || null : null; }
+
+  var HAS = Object.prototype.hasOwnProperty;
+
+  // Flash 6 and earlier ignore case in ActionScript names (_X is _x, Count is
+  // count); Flash 7 made them case-sensitive. key() gives the name to store
+  // and compare under.
+  function key(c, name) { return c.player.ci ? String(name).toLowerCase() : String(name); }
+
+  var METHOD_KEYS = null;
+  function methodName(c, name) {
+    if (!c.player.ci) return HAS.call(METHODS, name) ? name : null;
+    if (!METHOD_KEYS) {
+      METHOD_KEYS = Object.create(null);
+      Object.keys(METHODS).forEach(function (m) { METHOD_KEYS[m.toLowerCase()] = m; });
+    }
+    return METHOD_KEYS[name.toLowerCase()] || null;
+  }
+
+  function prop(c, name) {
+    var k = c.player.ci ? String(name).toLowerCase() : String(name);
+    return HAS.call(PROPS, k) ? PROPS[k] : null;
+  }
+
+  function lookup(c, name) {
+    var k = key(c, name);
+    if (k in c.vars) return { v: c.vars[k] };
+    var p = prop(c, name);
+    if (p) return { v: p.get(c) };
+    var m = methodName(c, name);
+    if (m) return { v: function () { return METHODS[m].apply(null, [c].concat(Array.from(arguments))); } };
+    var child = c.childByName(name);
+    if (child) return { v: child.as };
+    return null;
+  }
+
+  function assign(c, name, value) {
+    var p = prop(c, name);
+    if (p) {
+      if (p.set) p.set(c, value);
+    } else {
+      c.vars[key(c, name)] = value;
+    }
+  }
+
+  // `clip.foo` from script: variables, properties, methods, named children.
+  function makeFacade(c) {
+    var f = new Proxy(Object.create(null), {
+      get: function (_, name) {
+        if (typeof name !== "string") return undefined;
+        if (name === "toString") return function () { return c.target().replace(/\//g, ".").replace(/^\./, "_level0."); };
+        var r = lookup(c, name);
+        return r ? r.v : undefined;
+      },
+      set: function (_, name, value) { assign(c, String(name), value); return true; },
+      has: function (_, name) { return typeof name === "string" && !!lookup(c, name); },
+      deleteProperty: function (_, name) { delete c.vars[key(c, name)]; return true; }
+    });
+    FACADE.set(f, c);
+    return f;
+  }
+
+  // Name resolution for script code: clip first, then Flash globals.
+  function makeScope(c) {
+    return new Proxy(Object.create(null), {
+      has: function (_, name) { return typeof name === "string" && name !== "__with" && name !== "__this"; },
+      get: function (_, name) {
+        if (typeof name !== "string") return undefined; // Symbol.unscopables etc.
+        // Variables and properties first, then global functions: a bare
+        // duplicateMovieClip(target, ...) is the global, not this clip's method.
+        var k = key(c, name);
+        if (k in c.vars) return c.vars[k];
+        var p = prop(c, name);
+        if (p) return p.get(c);
+        var g = c.player.globals, gk = c.player.globalKeys[k];
+        if (gk !== undefined) {
+          var v = g[gk];
+          return typeof v === "function" && v.__clipFn ? function () { return v.apply(null, [c].concat(Array.from(arguments))); } : v;
+        }
+        var r = lookup(c, name);
+        if (r) return r.v;
+        if (k in c.player.globalVars) return c.player.globalVars[k];
+        // Flash 4 variables hold strings; an unset one is "" and reads as 0 in
+        // arithmetic and comparisons, which Flash 4 scripts rely on.
+        return c.player.flash4 ? 0 : undefined;
+      },
+      set: function (_, name, value) { assign(c, name, value); return true; }
+    });
+  }
+
+  /* ---------- player ---------- */
+
+  function Player(canvas, scene) {
+    this.canvas = canvas;
+    this.scene = scene;
+    this.ctx = canvas.getContext("2d");
+    this.paths = {};
+    this.queue = [];
+    this.mouse = { x: 0, y: 0, down: false };
+    this.drag = null;
+    this.keys = new Set();
+    this.globalVars = Object.create(null);
+    this.ci = (scene.version || 6) < 7;
+    this.flash4 = (scene.version || 6) <= 4;
+    this.globals = makeGlobals(this);
+    this.globalKeys = Object.create(null);
+    var gks = this.globalKeys, ci = this.ci;
+    Object.keys(this.globals).forEach(function (g) { gks[ci ? g.toLowerCase() : g] = g; });
+    this.compiled = new Map();
+    this.errors = [];             // script errors, for checking a conversion
+    this.start = performance.now();
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(scene.width * dpr);
+    canvas.height = Math.round(scene.height * dpr);
+    // Shown at its Flash size, scaled down (keeping its shape) where the page is narrower.
+    canvas.style.width = scene.width + "px";
+    canvas.style.maxWidth = "100%";
+    canvas.style.height = "auto";
+    canvas.style.aspectRatio = scene.width + " / " + scene.height;
+    this.dpr = dpr;
+    this.reset();
+  }
+
+  Player.prototype.reset = function () {
+    this.queue = [];
+    this.globalVars = Object.create(null);
+    this.root = new Clip(this, "root", null);
+    this.root.name = "_level0";
+    this.root.enterFirstFrame();
+    this.flush();
+  };
+
+  Player.prototype.compile = function (src) {
+    var fn = this.compiled.get(src);
+    if (!fn) {
+      try {
+        // Not strict: `with` gives scripts Flash's scope rules.
+        fn = new Function("__with", "with (__with) {\n" + src + "\n}");
+      } catch (e) {
+        console.error("ActionScript did not compile:", e.message, "\n" + src);
+        this.errors.push("compile: " + e.message);
+        fn = function () {};
+      }
+      this.compiled.set(src, fn);
+    }
+    return fn;
+  };
+
+  Player.prototype.compileEvents = function (events) {
+    var out = {}, self = this;
+    Object.keys(events).forEach(function (k) { out[k] = self.compile(events[k]); });
+    return out;
+  };
+
+  Player.prototype.run = function (clip, fn) {
+    if (typeof fn === "string") fn = this.compile(fn);
+    try {
+      fn.call(clip.as, clip.scope);
+    } catch (e) {
+      this.reportError(clip, e);
+    }
+  };
+
+  Player.prototype.call = function (clip, fn) {
+    try { fn.call(clip.as); } catch (e) { this.reportError(clip, e); }
+  };
+
+  Player.prototype.reportError = function (clip, e) {
+    console.error("ActionScript error in " + clip.target() + ":", e);
+    if (this.errors.length < 50) this.errors.push(String((e && e.message) || e));
+  };
+
+  // Run queued load events and frame scripts, including ones they queue.
+  Player.prototype.flush = function () {
+    var guard = 0;
+    while (this.queue.length && guard++ < 100000) {
+      var item = this.queue.shift();
+      if (item.clip.removed) continue;
+      if (item.event) {
+        if (item.clip.events && item.clip.events[item.event]) this.run(item.clip, item.clip.events[item.event]);
+        var h = item.clip.vars[key(item.clip, "on" + item.event.charAt(0).toUpperCase() + item.event.slice(1))];
+        if (typeof h === "function") this.call(item.clip, h);
+      } else {
+        this.run(item.clip, item.src);
+      }
+    }
+  };
+
+  // Clips created during this tick skip their first enterFrame.
+  Player.prototype.tick = function () {
+    var before = new Set();
+    (function collect(c) { before.add(c); c.list.forEach(collect); })(this.root);
+    this.root.advance();
+    var fresh = new Set();
+    (function collect(c) { if (!before.has(c)) fresh.add(c); c.list.forEach(collect); })(this.root);
+    this.flush();
+    this.root.dispatch("enterFrame", fresh);
+    this.flush();
+    if (this.drag) this.updateDrag();
+  };
+
+  Player.prototype.frameIndex = function (clip, f) {
+    if (typeof f === "number" || /^\d+$/.test(String(f))) return Number(f) - 1;
+    var labels = this.scene.labels && this.scene.labels[String(clip.id)];
+    if (labels && String(f) in labels) return labels[String(f)];
+    return clip.frame;
+  };
+
+  Player.prototype.resolve = function (from, t) {
+    if (t && typeof t === "object") return unwrap(t);
+    if (t === undefined || t === null || t === "") return from;
+    var s = String(t), c = from;
+    if (s.charAt(0) === "/") { c = from.root(); s = s.slice(1); }
+    // Flash 4 slash paths ("../follow", "/menu/item") or dot paths ("_parent.circle")
+    var parts = s.indexOf("/") >= 0 || s === ".." ? s.split(":")[0].split("/") : s.split(".");
+    for (var i = 0; i < parts.length && c; i++) {
+      var p = parts[i], pl = p.toLowerCase();
+      if (!p || pl === "this") continue;
+      if (p === "..") c = c.parent;
+      else if (pl === "_root" || pl === "_level0") c = c.root();
+      else if (pl === "_parent") c = c.parent;
+      else c = c.childByName(p);
+    }
+    return c || null;
+  };
+
+  Player.prototype.duplicate = function (src, name, depth) {
+    var p = src.parent;
+    if (!p) return undefined;
+    var c = p.newChild(src.id, Number(depth) + DYNAMIC_DEPTH);
+    c.name = String(name);
+    c.m = src.m.slice();
+    c.cx = src.cx;
+    c.events = src.events;         // duplicates keep onClipEvent handlers
+    c.transformScripted = true;
+    if (src.drawing) c.drawing = src.drawing.slice();
+    p.addChild(c);
+    return c.as;
+  };
+
+  Player.prototype.remove = function (c) {
+    if (!c || !c.parent || c.depth < DYNAMIC_DEPTH) return; // only script-created clips can go
+    c.unload();
+    c.parent.list.delete(c.depth);
+  };
+
+  Player.prototype.startDrag = function (c, lock, l, t, r, b) {
+    var w = this.mouse, pm = c.parent ? c.parent.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var p = invertPoint(pm, w.x, w.y);
+    this.drag = {
+      clip: c, dx: lock ? 0 : c.m[4] - p.x, dy: lock ? 0 : c.m[5] - p.y,
+      rect: l === undefined ? null : [+l, +t, +r, +b]
+    };
+    this.updateDrag();
+  };
+
+  Player.prototype.updateDrag = function () {
+    var d = this.drag, c = d.clip;
+    if (c.removed) { this.drag = null; return; }
+    var pm = c.parent ? c.parent.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var p = invertPoint(pm, this.mouse.x, this.mouse.y);
+    var x = p.x + d.dx, y = p.y + d.dy;
+    if (d.rect) { x = Math.max(d.rect[0], Math.min(d.rect[2], x)); y = Math.max(d.rect[1], Math.min(d.rect[3], y)); }
+    c.m = c.m.slice(); c.m[4] = x; c.m[5] = y; c.transformScripted = true;
+  };
+
+  /* bounds (for _width, hitTest...) from shape bounds data */
+
+  Player.prototype.boundsIn = function (clip, space) {
+    var target = space ? space.worldMatrix() : [1, 0, 0, 1, 0, 0];
+    var tinv = function (x, y) { return invertPoint(target, x, y); };
+    var box = null, self = this;
+    (function walk(c) {
+      var wm = c.worldMatrix();
+      var b = c.shape ? self.scene.bounds[String(c.id)] : null;
+      if (b) {
+        [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].forEach(function (pt) {
+          var gx = wm[0] * pt[0] + wm[2] * pt[1] + wm[4], gy = wm[1] * pt[0] + wm[3] * pt[1] + wm[5];
+          var q = tinv(gx, gy);
+          if (!box) box = { xMin: q.x, xMax: q.x, yMin: q.y, yMax: q.y };
+          else {
+            box.xMin = Math.min(box.xMin, q.x); box.xMax = Math.max(box.xMax, q.x);
+            box.yMin = Math.min(box.yMin, q.y); box.yMax = Math.max(box.yMax, q.y);
+          }
+        });
+      }
+      c.list.forEach(walk);
+    })(clip);
+    return box;
+  };
+
+  /* rendering */
+
+  Player.prototype.path = function (shapeId, i, d) {
+    var key = shapeId + ":" + i;
+    return this.paths[key] || (this.paths[key] = new Path2D(d));
+  };
+
+  Player.prototype.drawClip = function (clip, cx) {
+    var ctx = this.ctx, self = this;
+    if (clip.drawing) this.drawCommands(clip.drawing, cx);
+    var depths = Array.from(clip.list.keys()).sort(function (a, b) { return a - b; });
+    depths.forEach(function (depth) {
+      var c = clip.list.get(depth), m = c.m;
+      if (!c.visible) return;
+      var ccx = concatCx(c.cx, cx);
+      ctx.save();
+      ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      if (c.shape) self.drawShape(c.id, c.shape, ccx);
+      else if (c.morph) self.drawMorph(c.id, c.morph, c.ratio / 65535, ccx);
+      self.drawClip(c, ccx);
+      ctx.restore();
+    });
+  };
+
+  Player.prototype.drawShape = function (id, shape, cx) {
+    for (var i = 0; i < shape.length; i++) this.drawPath(shape[i], this.path(id, i, shape[i].d), cx);
+  };
+
+  // A shape tween: both outlines have the same commands, so blend their numbers.
+  var NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+  Player.prototype.drawMorph = function (id, morph, t, cx) {
+    for (var i = 0; i < morph.length; i++) {
+      var p = morph[i], k = "m" + id + ":" + i;
+      var ends = this.paths[k] || (this.paths[k] = {
+        parts: p.d[0].split(NUM), a: (p.d[0].match(NUM) || []).map(Number), b: (p.d[1].match(NUM) || []).map(Number),
+      });
+      var d = ends.parts[0];
+      for (var j = 0; j < ends.a.length; j++) {
+        var bj = j < ends.b.length ? ends.b[j] : ends.a[j];
+        d += (ends.a[j] + (bj - ends.a[j]) * t).toFixed(2) + ends.parts[j + 1];
+      }
+      var mix = function (v) { return v ? v[0] + (v[1] - v[0]) * t : v; };
+      var mixRgb = function (v) {
+        if (!v) return v;
+        var x = hexToRgb(v[0]), y = hexToRgb(v[1]);
+        return [0, 1, 2].map(function (n) { return x[n] + (y[n] - x[n]) * t; });
+      };
+      this.drawPath({
+        fill: mixRgb(p.fill), fillAlpha: mix(p.fillAlpha), evenodd: p.evenodd,
+        stroke: mixRgb(p.stroke), strokeAlpha: mix(p.strokeAlpha), width: mix(p.width),
+        cap: p.cap, join: p.join, hairline: p.hairline,
+      }, new Path2D(d), cx);
+    }
+  };
+
+  Player.prototype.drawPath = function (p, path, cx) {
+    var ctx = this.ctx;
+    {
+      if (p.fill) {
+        ctx.fillStyle = colour(p.fill, p.fillAlpha, cx);
+        ctx.fill(path, p.evenodd ? "evenodd" : "nonzero");
+      }
+      if (p.stroke) {
+        ctx.strokeStyle = colour(p.stroke, p.strokeAlpha, cx);
+        ctx.lineCap = p.cap;
+        ctx.lineJoin = p.join;
+        if (p.hairline) {
+          // 1 device pixel regardless of the clip's scale: stroke the transformed path untransformed
+          var moved = new Path2D();
+          moved.addPath(path, ctx.getTransform());
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.lineWidth = this.dpr;
+          ctx.stroke(moved);
+          ctx.restore();
+        } else {
+          ctx.lineWidth = p.width;
+          ctx.stroke(path);
+        }
+      }
+    }
+  };
+
+  // Drawing API: strokes are drawn as they go, fills close on endFill.
+  Player.prototype.drawCommands = function (cmds, cx) {
+    var ctx = this.ctx, stroke = null, fill = null, fillPath = null, line = null;
+    var x = 0, y = 0;
+    function flushLine() { if (line && stroke) { applyStroke(); ctx.stroke(line); } line = null; }
+    function applyStroke() {
+      ctx.strokeStyle = colour(stroke.rgb, stroke.a, cx);
+      ctx.lineWidth = Math.max(stroke.w, 1);
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+    }
+    function endFill() {
+      if (fill && fillPath) { ctx.fillStyle = colour(fill.rgb, fill.a, cx); ctx.fill(fillPath, "evenodd"); }
+      fill = null; fillPath = null;
+    }
+    for (var i = 0; i < cmds.length; i++) {
+      var k = cmds[i];
+      switch (k[0]) {
+        case "style":
+          flushLine();
+          stroke = k[1] === undefined || k[1] === null ? null
+            : { w: +k[1] || 0, rgb: numToRgb(k[2]), a: k[3] === undefined ? 1 : k[3] / 100 };
+          break;
+        case "fill": endFill(); fill = { rgb: numToRgb(k[1]), a: k[2] === undefined ? 1 : k[2] / 100 }; fillPath = new Path2D(); fillPath.moveTo(x, y); break;
+        case "end": flushLine(); endFill(); break;
+        case "M": flushLine(); x = k[1]; y = k[2]; if (fillPath) fillPath.moveTo(x, y); break;
+        case "L": case "Q":
+          if (!line) { line = new Path2D(); line.moveTo(x, y); }
+          if (k[0] === "L") { line.lineTo(k[1], k[2]); if (fillPath) fillPath.lineTo(k[1], k[2]); x = k[1]; y = k[2]; }
+          else { line.quadraticCurveTo(k[1], k[2], k[3], k[4]); if (fillPath) fillPath.quadraticCurveTo(k[1], k[2], k[3], k[4]); x = k[3]; y = k[4]; }
+          break;
+      }
+    }
+    endFill(); flushLine();
+  };
+
+  Player.prototype.render = function () {
+    var ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.fillStyle = this.scene.bg;
+    ctx.fillRect(0, 0, this.scene.width, this.scene.height);
+    this.drawClip(this.root, null);
+  };
+
+  /* ---------- Flash global functions and objects ---------- */
+
+  function makeGlobals(player) {
+    // Functions marked __clipFn receive the calling clip first.
+    function clipFn(fn) { fn.__clipFn = true; return fn; }
+    function onTarget(name) {
+      return clipFn(function (c) {
+        var args = Array.from(arguments).slice(1);
+        return METHODS[name].apply(null, [c].concat(args));
+      });
+    }
+    var Key = {
+      BACKSPACE: 8, TAB: 9, ENTER: 13, SHIFT: 16, CONTROL: 17, CAPSLOCK: 20, ESCAPE: 27, SPACE: 32,
+      PGUP: 33, PGDN: 34, END: 35, HOME: 36, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, INSERT: 45, DELETEKEY: 46,
+      isDown: function (k) { return player.keys.has(k); },
+      getCode: function () { return player.lastKey || 0; },
+      getAscii: function () { return player.lastAscii || 0; }
+    };
+    return {
+      // Flash 6 and earlier: Number(undefined) is 0, not NaN
+      Math: Math, Number: player.ci ? function (v) { return v == null ? 0 : Number(v); } : Number, String: String, Boolean: Boolean, Array: Array, Object: Object,
+      Date: Date, Function: Function, NaN: NaN, Infinity: Infinity, undefined: undefined,
+      parseInt: parseInt, parseFloat: parseFloat, isNaN: isNaN, isFinite: isFinite,
+      escape: escape, unescape: unescape,
+      setInterval: setInterval.bind(window), clearInterval: clearInterval.bind(window),
+      Key: Key,
+      Mouse: { hide: function () { player.canvas.style.cursor = "none"; }, show: function () { player.canvas.style.cursor = ""; } },
+      Stage: { get width() { return player.scene.width; }, get height() { return player.scene.height; }, scaleMode: "showAll", align: "" },
+      _global: player.globalVars,
+      trace: function (v) { console.log("[trace]", v); },
+      random: function (n) { return Math.floor(Math.random() * n); },
+      int: function (n) { return Math.trunc(Number(n)) || 0; },
+      getTimer: function () { return Math.round(performance.now() - player.start); },
+      chr: function (n) { return String.fromCharCode(n); },
+      ord: function (s) { return String(s).charCodeAt(0); },
+      length: function (s) { return String(s).length; },
+      substring: function (s, i, n) { return String(s).substr(i - 1, n); },
+      mbchr: function (n) { return String.fromCharCode(n); },
+      mbord: function (s) { return String(s).charCodeAt(0); },
+      mblength: function (s) { return String(s).length; },
+      mbsubstring: function (s, i, n) { return String(s).substr(i - 1, n); },
+      getURL: function (url, win) { window.open(url, win || "_self"); },
+      fscommand: function () {},
+      play: onTarget("play"), stop: onTarget("stop"), nextFrame: onTarget("nextFrame"), prevFrame: onTarget("prevFrame"),
+      gotoAndPlay: onTarget("gotoAndPlay"), gotoAndStop: onTarget("gotoAndStop"),
+      stopDrag: clipFn(function () { player.drag = null; }),
+      startDrag: clipFn(function (c, t, lock, l, tp, r, b) {
+        var o = player.resolve(c, t); if (o) player.startDrag(o, lock, l, tp, r, b);
+      }),
+      duplicateMovieClip: clipFn(function (c, t, name, depth) {
+        var o = player.resolve(c, t); return o ? player.duplicate(o, name, depth) : undefined;
+      }),
+      removeMovieClip: clipFn(function (c, t) { player.remove(player.resolve(c, t)); }),
+      setProperty: clipFn(function (c, t, name, v) {
+        var o = player.resolve(c, t), p = o && prop(o, name); if (p && p.set) p.set(o, v);
+      }),
+      getProperty: clipFn(function (c, t, name) {
+        var o = player.resolve(c, t), p = o && prop(o, name); return p ? p.get(o) : undefined;
+      }),
+      eval: clipFn(function (c, s) {
+        s = String(s);
+        var dot = Math.max(s.lastIndexOf("."), s.lastIndexOf(":"));
+        if (dot < 0) {
+          var r = lookup(c, s); if (r) return r.v;
+          var o = player.resolve(c, s); return o ? o.as : undefined;
+        }
+        var owner = player.resolve(c, s.slice(0, dot)); if (!owner) return undefined;
+        var r2 = lookup(owner, s.slice(dot + 1)); return r2 ? r2.v : undefined;
+      }),
+      // Flash 4 set("path:name", value): set a variable, optionally on another clip
+      set: clipFn(function (c, name, v) {
+        var s = String(name), at = Math.max(s.lastIndexOf(":"), s.lastIndexOf("."));
+        var owner = at < 0 ? c : player.resolve(c, s.slice(0, at) || "/");
+        if (owner) assign(owner, at < 0 ? s : s.slice(at + 1), v);
+      }),
+      targetPath: function (t) { var o = unwrap(t); return o ? o.target() : ""; },
+      // Flash 4 call("path:frame"): run that frame's scripts without going there
+      call: clipFn(function (c, f) {
+        var s = String(f), at = s.lastIndexOf(":");
+        var owner = at < 0 ? c : player.resolve(c, s.slice(0, at) || "/");
+        if (!owner || !owner.frames) return;
+        var i = player.frameIndex(owner, at < 0 ? s : s.slice(at + 1));
+        (owner.frames[i] || []).forEach(function (op) { if (op.op === "script") player.run(owner, op.src); });
+      }),
+      __scope: clipFn(function (c, t) { var o = player.resolve(c, t); return o ? o.scope : c.scope; }),
+      updateAfterEvent: function () {},
+      toggleHighQuality: function () {},
+      stopAllSounds: function () {},
+      loadMovie: function () { console.warn("loadMovie not supported"); },
+      loadVariables: function () { console.warn("loadVariables not supported"); },
+      unloadMovie: function () {}
+    };
+  }
+
+  /* ---------- input ---------- */
+
+  function hookInput(player) {
+    var canvas = player.canvas;
+    function pos(e) {
+      var r = canvas.getBoundingClientRect();
+      player.mouse.x = (e.clientX - r.left) * player.scene.width / r.width;
+      player.mouse.y = (e.clientY - r.top) * player.scene.height / r.height;
+    }
+    window.addEventListener("mousemove", function (e) {
+      pos(e);
+      if (player.drag) player.updateDrag();
+      player.root.dispatch("mouseMove"); player.flush();
+    });
+    canvas.addEventListener("mousedown", function (e) {
+      pos(e); player.mouse.down = true;
+      player.root.dispatch("mouseDown"); player.flush();
+    });
+    window.addEventListener("mouseup", function (e) {
+      pos(e); player.mouse.down = false;
+      player.root.dispatch("mouseUp"); player.flush();
+    });
+    window.addEventListener("keydown", function (e) {
+      player.keys.add(e.keyCode); player.lastKey = e.keyCode; player.lastAscii = e.key.length === 1 ? e.key.charCodeAt(0) : 0;
+      player.root.dispatch("keyDown"); player.flush();
+    });
+    window.addEventListener("keyup", function (e) {
+      player.keys.delete(e.keyCode);
+      player.root.dispatch("keyUp"); player.flush();
+    });
+  }
+
+  function play(canvas, scene) {
+    var player = new Player(canvas, scene);
+    var step = 1000 / scene.fps, last = performance.now(), acc = 0, paused = false;
+    if (scene.warnings && scene.warnings.length) {
+      console.warn("[" + scene.name + "] not yet supported:\n  " + scene.warnings.join("\n  "));
+    }
+    hookInput(player);
+    player.render();
+    function frame(now) {
+      if (!paused) {
+        acc += Math.min(now - last, 250);
+        while (acc >= step) { player.tick(); acc -= step; }
+        player.render();
+      }
+      last = now;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return {
+      player: player,
+      errors: player.errors,
+      get root() { return player.root.as; },
+      pause: function () { paused = true; },
+      resume: function () { paused = false; },
+      gotoFrame: function (n) { // n ticks from a fresh start, for comparisons
+        paused = true;
+        player.reset();
+        for (var i = 1; i < n; i++) player.tick();
+        player.render();
+      }
+    };
+  }
+
+  return { play: play };
+})();
+
+window.flash = FlashPlayer.play(document.getElementById("stage"), {"name":"sunflower_8","version":5,"width":300.0,"height":300.0,"fps":30.0,"bg":"#333333","shapes":{"4":[{"d":"M102.45 -0.45 Q104.9 -0.45 106.7 1.35 108.5 3.15 108.5 5.65 108.5 8.1 106.7 9.9 104.9 11.7 102.45 11.7 99.9 11.7 98.1 9.9 96.35 8.1 96.35 5.65 96.35 3.15 98.1 1.35 99.9 -0.45 102.45 -0.45 Z","stroke":"#010101","strokeAlpha":0.0,"width":1.0,"cap":"round","join":"round"}],"6":[{"d":"M138.8 -9.6 Q163.4 -8.85 180.6 -4.85 198.45 -0.7 198.3 4.2 198.15 9.1 180.1 12.05 162.7 15.1 138.1 14.35 118.85 13.75 103.65 11.15 L104.25 -8.55 138.8 -9.6","fill":"#fff758","fillAlpha":1.0,"evenodd":true}]},"morphs":{"1":[{"d":["M-2.5 0.0 Q-2.5 1.05 -1.8 1.75 -1.05 2.5 0.0 2.5 1.05 2.5 1.75 1.75 2.5 1.05 2.5 0.0 2.5 -1.05 1.75 -1.75 1.05 -2.5 0.0 -2.5 -1.05 -2.5 -1.8 -1.75 -2.5 -1.05 -2.5 0.0","M96.35 5.65 Q96.3 8.1 98.05 9.9 99.9 11.7 102.45 11.7 104.9 11.7 106.7 9.9 108.5 8.1 108.5 5.65 108.5 3.15 106.7 1.35 104.9 -0.45 102.45 -0.45 99.9 -0.45 98.05 1.35 96.3 3.15 96.35 5.65"],"fill":["#046494","#8c0325"],"fillAlpha":[1.0,0.5019608],"evenodd":true},{"d":["M-2.5 0.0 Q-2.5 -1.05 -1.8 -1.75 -1.05 -2.5 0.0 -2.5 1.05 -2.5 1.75 -1.75 2.5 -1.05 2.5 0.0 2.5 1.05 1.75 1.75 1.05 2.5 0.0 2.5 -1.05 2.5 -1.8 1.75 -2.5 1.05 -2.5 0.0 Z","M96.35 5.65 Q96.3 3.15 98.05 1.35 99.9 -0.45 102.45 -0.45 104.9 -0.45 106.7 1.35 108.5 3.15 108.5 5.65 108.5 8.1 106.7 9.9 104.9 11.7 102.45 11.7 99.9 11.7 98.05 9.9 96.3 8.1 96.35 5.65 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"2":[{"d":["M-2.5 0.0 Q-2.5 -1.05 -1.8 -1.75 -1.05 -2.5 0.0 -2.5 1.05 -2.5 1.75 -1.75 2.5 -1.05 2.5 0.0 2.5 1.05 1.75 1.75 1.05 2.5 0.0 2.5 -1.05 2.5 -1.8 1.75 -2.5 1.05 -2.5 0.0 -2.5 -1.05 -1.8 -1.75 -1.05 -2.5 0.0 -2.5 1.05 -2.5 1.75 -1.75 2.5 -1.05 2.5 0.0 2.5 1.05 1.75 1.75 1.05 2.5 0.0 2.5 -1.05 2.5 -1.8 1.75 -2.5 1.05 -2.5 0.0 Z","M96.35 5.65 Q96.3 3.15 98.05 1.35 99.9 -0.45 102.45 -0.45 104.9 -0.45 106.7 1.35 108.5 3.15 108.5 5.65 108.5 8.1 106.7 9.9 104.9 11.7 102.45 11.7 99.9 11.7 98.05 9.9 96.3 8.1 96.35 5.65 96.3 3.15 98.05 1.35 99.9 -0.45 102.45 -0.45 104.9 -0.45 106.7 1.35 108.5 3.15 108.5 5.65 108.5 8.1 106.7 9.9 104.9 11.7 102.45 11.7 99.9 11.7 98.05 9.9 96.3 8.1 96.35 5.65 Z"],"stroke":["#000000","#010101"],"strokeAlpha":[1.0,1.0],"width":[0.05,0.05],"cap":"round","join":"round","hairline":true}],"3":[{"d":["M96.35 5.65 Q96.3 8.1 98.05 9.9 L99.2 10.8 Q100.65 11.7 102.45 11.7 L102.45 11.7 Q104.5 11.7 106.1 10.45 L106.6 10.0 106.7 9.9 Q107.8 8.8 108.2 7.45 L108.5 5.65 108.5 5.55 Q108.35 4.6 108.2 3.65 107.75 2.4 106.7 1.35 L106.6 1.25 Q104.85 -0.45 102.45 -0.45 L102.45 -0.45 102.25 -0.45 Q99.85 -0.4 98.05 1.35 L98.0 1.45 97.25 2.4 Q96.3 3.85 96.35 5.65","M103.5 5.65 Q103.5 8.55 105.6 10.65 L106.9 11.7 Q108.6 12.8 110.65 12.85 L110.75 12.85 Q113.2 12.8 115.1 11.35 L115.8 10.75 115.9 10.65 Q117.1 9.55 117.65 8.1 L117.9 6.05 117.9 5.75 Q117.9 4.6 117.55 3.55 117.1 2.05 115.85 0.75 L115.75 0.65 Q113.65 -1.45 110.85 -1.45 L110.85 -1.45 110.65 -1.45 Q107.8 -1.55 105.7 0.4 L105.5 0.6 104.55 1.7 Q103.5 3.55 103.5 5.65"],"fill":["#8c0325","#dc9203"],"fillAlpha":[0.5019608,0.9019608],"evenodd":true},{"d":["M96.35 5.65 Q96.3 3.85 97.25 2.4 L98.0 1.45 98.05 1.35 Q99.85 -0.4 102.25 -0.45 L102.45 -0.45 102.45 -0.45 Q104.85 -0.45 106.6 1.25 L106.7 1.35 Q107.75 2.4 108.2 3.65 108.35 4.6 108.5 5.55 L108.5 5.65 108.2 7.45 Q107.8 8.8 106.7 9.9 L106.6 10.0 106.1 10.45 Q104.5 11.7 102.45 11.7 L102.45 11.7 Q100.65 11.7 99.2 10.8 L98.05 9.9 Q96.3 8.1 96.35 5.65 Z","M103.5 5.65 Q103.5 3.55 104.55 1.7 L105.5 0.6 105.7 0.4 Q107.8 -1.55 110.65 -1.45 L110.85 -1.45 110.85 -1.45 Q113.65 -1.45 115.75 0.65 L115.85 0.75 Q117.1 2.05 117.55 3.55 117.9 4.6 117.9 5.75 L117.9 6.05 117.65 8.1 Q117.1 9.55 115.9 10.65 L115.8 10.75 115.1 11.35 Q113.2 12.8 110.75 12.85 L110.65 12.85 Q108.6 12.8 106.9 11.7 L105.6 10.65 Q103.5 8.55 103.5 5.65 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}],"5":[{"d":["M103.5 5.65 Q103.5 8.55 105.6 10.65 L106.9 11.7 106.9 11.7 Q108.7 12.8 110.75 12.85 113.2 12.8 115.1 11.35 L115.1 11.35 115.8 10.75 Q117.1 9.6 117.65 8.1 L117.65 8.0 Q117.8 6.85 117.9 5.75 117.9 4.6 117.55 3.55 117.1 1.95 115.75 0.65 113.65 -1.45 110.85 -1.45 L110.65 -1.45 Q107.65 -1.55 105.5 0.6 L104.55 1.7 104.55 1.7 Q103.5 3.55 103.5 5.65","M103.65 11.15 Q115.8 13.25 130.65 14.05 L137.9 14.35 138.1 14.35 Q148.55 14.65 157.75 14.3 170.0 13.8 179.9 12.05 L180.1 12.05 183.95 11.35 Q197.3 8.7 198.25 4.7 L198.3 4.2 Q198.4 0.85 190.15 -2.15 186.3 -3.55 180.6 -4.85 173.2 -6.55 164.45 -7.65 151.55 -8.65 138.7 -9.6 L137.7 -9.6 Q122.6 -10.05 109.95 -9.1 L104.25 -8.55 104.25 -8.25 Q103.95 1.45 103.65 11.15"],"fill":["#dc9203","#fff758"],"fillAlpha":[0.9019608,1.0],"evenodd":true},{"d":["M103.5 5.65 Q103.5 3.55 104.55 1.7 L104.55 1.7 105.5 0.6 Q107.65 -1.55 110.65 -1.45 L110.85 -1.45 Q113.65 -1.45 115.75 0.65 117.1 1.95 117.55 3.55 117.9 4.6 117.9 5.75 117.8 6.85 117.65 8.0 L117.65 8.1 Q117.1 9.6 115.8 10.75 L115.1 11.35 115.1 11.35 Q113.2 12.8 110.75 12.85 108.7 12.8 106.9 11.7 L106.9 11.7 105.6 10.65 Q103.5 8.55 103.5 5.65 Z","M103.65 11.15 Q103.95 1.45 104.25 -8.25 L104.25 -8.55 109.95 -9.1 Q122.6 -10.05 137.7 -9.6 L138.7 -9.6 Q151.55 -8.65 164.45 -7.65 173.2 -6.55 180.6 -4.85 186.3 -3.55 190.15 -2.15 198.4 0.85 198.3 4.2 L198.25 4.7 Q197.3 8.7 183.95 11.35 L180.1 12.05 179.9 12.05 Q170.0 13.8 157.75 14.3 148.55 14.65 138.1 14.35 L137.9 14.35 130.65 14.05 Q115.8 13.25 103.65 11.15 Z"],"stroke":["#000000","#000000"],"strokeAlpha":[0.0,0.0],"width":[0.0,0.0],"cap":"round","join":"round","hairline":true}]},"bounds":{"1":[-2.5,-2.5,2.5,2.5],"2":[-2.5,-2.5,2.5,2.5],"3":[96.35,-0.45,108.5,11.7],"4":[96.35,-0.45,108.5,11.7],"5":[103.5,-1.45,117.9,12.85],"6":[103.65,-9.75,198.3,14.5]},"sprites":{"7":[[{"op":"place","depth":1,"id":1,"m":[1,0,0,1,0.0,0.0]},{"op":"place","depth":2,"id":2,"m":[1,0,0,1,0.0,0.0]}],[{"op":"place","depth":1,"move":true,"ratio":144},{"op":"place","depth":2,"move":true,"ratio":144}],[{"op":"place","depth":1,"move":true,"ratio":288},{"op":"place","depth":2,"move":true,"ratio":288}],[{"op":"place","depth":1,"move":true,"ratio":432},{"op":"place","depth":2,"move":true,"ratio":432}],[{"op":"place","depth":1,"move":true,"ratio":576},{"op":"place","depth":2,"move":true,"ratio":576}],[{"op":"place","depth":1,"move":true,"ratio":720},{"op":"place","depth":2,"move":true,"ratio":720}],[{"op":"place","depth":1,"move":true,"ratio":864},{"op":"place","depth":2,"move":true,"ratio":864}],[{"op":"place","depth":1,"move":true,"ratio":1008},{"op":"place","depth":2,"move":true,"ratio":1008}],[{"op":"place","depth":1,"move":true,"ratio":1152},{"op":"place","depth":2,"move":true,"ratio":1152}],[{"op":"place","depth":1,"move":true,"ratio":1296},{"op":"place","depth":2,"move":true,"ratio":1296}],[{"op":"place","depth":1,"move":true,"ratio":1440},{"op":"place","depth":2,"move":true,"ratio":1440}],[{"op":"place","depth":1,"move":true,"ratio":1584},{"op":"place","depth":2,"move":true,"ratio":1584}],[{"op":"place","depth":1,"move":true,"ratio":1728},{"op":"place","depth":2,"move":true,"ratio":1728}],[{"op":"place","depth":1,"move":true,"ratio":1872},{"op":"place","depth":2,"move":true,"ratio":1872}],[{"op":"place","depth":1,"move":true,"ratio":2016},{"op":"place","depth":2,"move":true,"ratio":2016}],[{"op":"place","depth":1,"move":true,"ratio":2161},{"op":"place","depth":2,"move":true,"ratio":2161}],[{"op":"place","depth":1,"move":true,"ratio":2305},{"op":"place","depth":2,"move":true,"ratio":2305}],[{"op":"place","depth":1,"move":true,"ratio":2449},{"op":"place","depth":2,"move":true,"ratio":2449}],[{"op":"place","depth":1,"move":true,"ratio":2593},{"op":"place","depth":2,"move":true,"ratio":2593}],[{"op":"place","depth":1,"move":true,"ratio":2737},{"op":"place","depth":2,"move":true,"ratio":2737}],[{"op":"place","depth":1,"move":true,"ratio":2881},{"op":"place","depth":2,"move":true,"ratio":2881}],[{"op":"place","depth":1,"move":true,"ratio":3025},{"op":"place","depth":2,"move":true,"ratio":3025}],[{"op":"place","depth":1,"move":true,"ratio":3169},{"op":"place","depth":2,"move":true,"ratio":3169}],[{"op":"place","depth":1,"move":true,"ratio":3313},{"op":"place","depth":2,"move":true,"ratio":3313}],[{"op":"place","depth":1,"move":true,"ratio":3457},{"op":"place","depth":2,"move":true,"ratio":3457}],[{"op":"place","depth":1,"move":true,"ratio":3601},{"op":"place","depth":2,"move":true,"ratio":3601}],[{"op":"place","depth":1,"move":true,"ratio":3745},{"op":"place","depth":2,"move":true,"ratio":3745}],[{"op":"place","depth":1,"move":true,"ratio":3889},{"op":"place","depth":2,"move":true,"ratio":3889}],[{"op":"place","depth":1,"move":true,"ratio":4033},{"op":"place","depth":2,"move":true,"ratio":4033}],[{"op":"place","depth":1,"move":true,"ratio":4177},{"op":"place","depth":2,"move":true,"ratio":4177}],[{"op":"place","depth":1,"move":true,"ratio":4321},{"op":"place","depth":2,"move":true,"ratio":4321}],[{"op":"place","depth":1,"move":true,"ratio":4465},{"op":"place","depth":2,"move":true,"ratio":4465}],[{"op":"place","depth":1,"move":true,"ratio":4609},{"op":"place","depth":2,"move":true,"ratio":4609}],[{"op":"place","depth":1,"move":true,"ratio":4753},{"op":"place","depth":2,"move":true,"ratio":4753}],[{"op":"place","depth":1,"move":true,"ratio":4897},{"op":"place","depth":2,"move":true,"ratio":4897}],[{"op":"place","depth":1,"move":true,"ratio":5041},{"op":"place","depth":2,"move":true,"ratio":5041}],[{"op":"place","depth":1,"move":true,"ratio":5185},{"op":"place","depth":2,"move":true,"ratio":5185}],[{"op":"place","depth":1,"move":true,"ratio":5329},{"op":"place","depth":2,"move":true,"ratio":5329}],[{"op":"place","depth":1,"move":true,"ratio":5473},{"op":"place","depth":2,"move":true,"ratio":5473}],[{"op":"place","depth":1,"move":true,"ratio":5617},{"op":"place","depth":2,"move":true,"ratio":5617}],[{"op":"place","depth":1,"move":true,"ratio":5761},{"op":"place","depth":2,"move":true,"ratio":5761}],[{"op":"place","depth":1,"move":true,"ratio":5905},{"op":"place","depth":2,"move":true,"ratio":5905}],[{"op":"place","depth":1,"move":true,"ratio":6049},{"op":"place","depth":2,"move":true,"ratio":6049}],[{"op":"place","depth":1,"move":true,"ratio":6194},{"op":"place","depth":2,"move":true,"ratio":6194}],[{"op":"place","depth":1,"move":true,"ratio":6338},{"op":"place","depth":2,"move":true,"ratio":6338}],[{"op":"place","depth":1,"move":true,"ratio":6482},{"op":"place","depth":2,"move":true,"ratio":6482}],[{"op":"place","depth":1,"move":true,"ratio":6626},{"op":"place","depth":2,"move":true,"ratio":6626}],[{"op":"place","depth":1,"move":true,"ratio":6770},{"op":"place","depth":2,"move":true,"ratio":6770}],[{"op":"place","depth":1,"move":true,"ratio":6914},{"op":"place","depth":2,"move":true,"ratio":6914}],[{"op":"place","depth":1,"move":true,"ratio":7058},{"op":"place","depth":2,"move":true,"ratio":7058}],[{"op":"place","depth":1,"move":true,"ratio":7202},{"op":"place","depth":2,"move":true,"ratio":7202}],[{"op":"place","depth":1,"move":true,"ratio":7346},{"op":"place","depth":2,"move":true,"ratio":7346}],[{"op":"place","depth":1,"move":true,"ratio":7490},{"op":"place","depth":2,"move":true,"ratio":7490}],[{"op":"place","depth":1,"move":true,"ratio":7634},{"op":"place","depth":2,"move":true,"ratio":7634}],[{"op":"place","depth":1,"move":true,"ratio":7778},{"op":"place","depth":2,"move":true,"ratio":7778}],[{"op":"place","depth":1,"move":true,"ratio":7922},{"op":"place","depth":2,"move":true,"ratio":7922}],[{"op":"place","depth":1,"move":true,"ratio":8066},{"op":"place","depth":2,"move":true,"ratio":8066}],[{"op":"place","depth":1,"move":true,"ratio":8210},{"op":"place","depth":2,"move":true,"ratio":8210}],[{"op":"place","depth":1,"move":true,"ratio":8354},{"op":"place","depth":2,"move":true,"ratio":8354}],[{"op":"place","depth":1,"move":true,"ratio":8498},{"op":"place","depth":2,"move":true,"ratio":8498}],[{"op":"place","depth":1,"move":true,"ratio":8642},{"op":"place","depth":2,"move":true,"ratio":8642}],[{"op":"place","depth":1,"move":true,"ratio":8786},{"op":"place","depth":2,"move":true,"ratio":8786}],[{"op":"place","depth":1,"move":true,"ratio":8930},{"op":"place","depth":2,"move":true,"ratio":8930}],[{"op":"place","depth":1,"move":true,"ratio":9074},{"op":"place","depth":2,"move":true,"ratio":9074}],[{"op":"place","depth":1,"move":true,"ratio":9218},{"op":"place","depth":2,"move":true,"ratio":9218}],[{"op":"place","depth":1,"move":true,"ratio":9362},{"op":"place","depth":2,"move":true,"ratio":9362}],[{"op":"place","depth":1,"move":true,"ratio":9506},{"op":"place","depth":2,"move":true,"ratio":9506}],[{"op":"place","depth":1,"move":true,"ratio":9650},{"op":"place","depth":2,"move":true,"ratio":9650}],[{"op":"place","depth":1,"move":true,"ratio":9794},{"op":"place","depth":2,"move":true,"ratio":9794}],[{"op":"place","depth":1,"move":true,"ratio":9938},{"op":"place","depth":2,"move":true,"ratio":9938}],[{"op":"place","depth":1,"move":true,"ratio":10082},{"op":"place","depth":2,"move":true,"ratio":10082}],[{"op":"place","depth":1,"move":true,"ratio":10226},{"op":"place","depth":2,"move":true,"ratio":10226}],[{"op":"place","depth":1,"move":true,"ratio":10371},{"op":"place","depth":2,"move":true,"ratio":10371}],[{"op":"place","depth":1,"move":true,"ratio":10515},{"op":"place","depth":2,"move":true,"ratio":10515}],[{"op":"place","depth":1,"move":true,"ratio":10659},{"op":"place","depth":2,"move":true,"ratio":10659}],[{"op":"place","depth":1,"move":true,"ratio":10803},{"op":"place","depth":2,"move":true,"ratio":10803}],[{"op":"place","depth":1,"move":true,"ratio":10947},{"op":"place","depth":2,"move":true,"ratio":10947}],[{"op":"place","depth":1,"move":true,"ratio":11091},{"op":"place","depth":2,"move":true,"ratio":11091}],[{"op":"place","depth":1,"move":true,"ratio":11235},{"op":"place","depth":2,"move":true,"ratio":11235}],[{"op":"place","depth":1,"move":true,"ratio":11379},{"op":"place","depth":2,"move":true,"ratio":11379}],[{"op":"place","depth":1,"move":true,"ratio":11523},{"op":"place","depth":2,"move":true,"ratio":11523}],[{"op":"place","depth":1,"move":true,"ratio":11667},{"op":"place","depth":2,"move":true,"ratio":11667}],[{"op":"place","depth":1,"move":true,"ratio":11811},{"op":"place","depth":2,"move":true,"ratio":11811}],[{"op":"place","depth":1,"move":true,"ratio":11955},{"op":"place","depth":2,"move":true,"ratio":11955}],[{"op":"place","depth":1,"move":true,"ratio":12099},{"op":"place","depth":2,"move":true,"ratio":12099}],[{"op":"place","depth":1,"move":true,"ratio":12243},{"op":"place","depth":2,"move":true,"ratio":12243}],[{"op":"place","depth":1,"move":true,"ratio":12387},{"op":"place","depth":2,"move":true,"ratio":12387}],[{"op":"place","depth":1,"move":true,"ratio":12531},{"op":"place","depth":2,"move":true,"ratio":12531}],[{"op":"place","depth":1,"move":true,"ratio":12675},{"op":"place","depth":2,"move":true,"ratio":12675}],[{"op":"place","depth":1,"move":true,"ratio":12819},{"op":"place","depth":2,"move":true,"ratio":12819}],[{"op":"place","depth":1,"move":true,"ratio":12963},{"op":"place","depth":2,"move":true,"ratio":12963}],[{"op":"place","depth":1,"move":true,"ratio":13107},{"op":"place","depth":2,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":13251},{"op":"place","depth":2,"move":true,"ratio":13251}],[{"op":"place","depth":1,"move":true,"ratio":13395},{"op":"place","depth":2,"move":true,"ratio":13395}],[{"op":"place","depth":1,"move":true,"ratio":13539},{"op":"place","depth":2,"move":true,"ratio":13539}],[{"op":"place","depth":1,"move":true,"ratio":13683},{"op":"place","depth":2,"move":true,"ratio":13683}],[{"op":"place","depth":1,"move":true,"ratio":13827},{"op":"place","depth":2,"move":true,"ratio":13827}],[{"op":"place","depth":1,"move":true,"ratio":13971},{"op":"place","depth":2,"move":true,"ratio":13971}],[{"op":"place","depth":1,"move":true,"ratio":14115},{"op":"place","depth":2,"move":true,"ratio":14115}],[{"op":"place","depth":1,"move":true,"ratio":14259},{"op":"place","depth":2,"move":true,"ratio":14259}],[{"op":"place","depth":1,"move":true,"ratio":14404},{"op":"place","depth":2,"move":true,"ratio":14404}],[{"op":"place","depth":1,"move":true,"ratio":14548},{"op":"place","depth":2,"move":true,"ratio":14548}],[{"op":"place","depth":1,"move":true,"ratio":14692},{"op":"place","depth":2,"move":true,"ratio":14692}],[{"op":"place","depth":1,"move":true,"ratio":14836},{"op":"place","depth":2,"move":true,"ratio":14836}],[{"op":"place","depth":1,"move":true,"ratio":14980},{"op":"place","depth":2,"move":true,"ratio":14980}],[{"op":"place","depth":1,"move":true,"ratio":15124},{"op":"place","depth":2,"move":true,"ratio":15124}],[{"op":"place","depth":1,"move":true,"ratio":15268},{"op":"place","depth":2,"move":true,"ratio":15268}],[{"op":"place","depth":1,"move":true,"ratio":15412},{"op":"place","depth":2,"move":true,"ratio":15412}],[{"op":"place","depth":1,"move":true,"ratio":15556},{"op":"place","depth":2,"move":true,"ratio":15556}],[{"op":"place","depth":1,"move":true,"ratio":15700},{"op":"place","depth":2,"move":true,"ratio":15700}],[{"op":"place","depth":1,"move":true,"ratio":15844},{"op":"place","depth":2,"move":true,"ratio":15844}],[{"op":"place","depth":1,"move":true,"ratio":15988},{"op":"place","depth":2,"move":true,"ratio":15988}],[{"op":"place","depth":1,"move":true,"ratio":16132},{"op":"place","depth":2,"move":true,"ratio":16132}],[{"op":"place","depth":1,"move":true,"ratio":16276},{"op":"place","depth":2,"move":true,"ratio":16276}],[{"op":"place","depth":1,"move":true,"ratio":16420},{"op":"place","depth":2,"move":true,"ratio":16420}],[{"op":"place","depth":1,"move":true,"ratio":16564},{"op":"place","depth":2,"move":true,"ratio":16564}],[{"op":"place","depth":1,"move":true,"ratio":16708},{"op":"place","depth":2,"move":true,"ratio":16708}],[{"op":"place","depth":1,"move":true,"ratio":16852},{"op":"place","depth":2,"move":true,"ratio":16852}],[{"op":"place","depth":1,"move":true,"ratio":16996},{"op":"place","depth":2,"move":true,"ratio":16996}],[{"op":"place","depth":1,"move":true,"ratio":17140},{"op":"place","depth":2,"move":true,"ratio":17140}],[{"op":"place","depth":1,"move":true,"ratio":17284},{"op":"place","depth":2,"move":true,"ratio":17284}],[{"op":"place","depth":1,"move":true,"ratio":17428},{"op":"place","depth":2,"move":true,"ratio":17428}],[{"op":"place","depth":1,"move":true,"ratio":17572},{"op":"place","depth":2,"move":true,"ratio":17572}],[{"op":"place","depth":1,"move":true,"ratio":17716},{"op":"place","depth":2,"move":true,"ratio":17716}],[{"op":"place","depth":1,"move":true,"ratio":17860},{"op":"place","depth":2,"move":true,"ratio":17860}],[{"op":"place","depth":1,"move":true,"ratio":18004},{"op":"place","depth":2,"move":true,"ratio":18004}],[{"op":"place","depth":1,"move":true,"ratio":18148},{"op":"place","depth":2,"move":true,"ratio":18148}],[{"op":"place","depth":1,"move":true,"ratio":18292},{"op":"place","depth":2,"move":true,"ratio":18292}],[{"op":"place","depth":1,"move":true,"ratio":18437},{"op":"place","depth":2,"move":true,"ratio":18437}],[{"op":"place","depth":1,"move":true,"ratio":18581},{"op":"place","depth":2,"move":true,"ratio":18581}],[{"op":"place","depth":1,"move":true,"ratio":18725},{"op":"place","depth":2,"move":true,"ratio":18725}],[{"op":"place","depth":1,"move":true,"ratio":18869},{"op":"place","depth":2,"move":true,"ratio":18869}],[{"op":"place","depth":1,"move":true,"ratio":19013},{"op":"place","depth":2,"move":true,"ratio":19013}],[{"op":"place","depth":1,"move":true,"ratio":19157},{"op":"place","depth":2,"move":true,"ratio":19157}],[{"op":"place","depth":1,"move":true,"ratio":19301},{"op":"place","depth":2,"move":true,"ratio":19301}],[{"op":"place","depth":1,"move":true,"ratio":19445},{"op":"place","depth":2,"move":true,"ratio":19445}],[{"op":"place","depth":1,"move":true,"ratio":19589},{"op":"place","depth":2,"move":true,"ratio":19589}],[{"op":"place","depth":1,"move":true,"ratio":19733},{"op":"place","depth":2,"move":true,"ratio":19733}],[{"op":"place","depth":1,"move":true,"ratio":19877},{"op":"place","depth":2,"move":true,"ratio":19877}],[{"op":"place","depth":1,"move":true,"ratio":20021},{"op":"place","depth":2,"move":true,"ratio":20021}],[{"op":"place","depth":1,"move":true,"ratio":20165},{"op":"place","depth":2,"move":true,"ratio":20165}],[{"op":"place","depth":1,"move":true,"ratio":20309},{"op":"place","depth":2,"move":true,"ratio":20309}],[{"op":"place","depth":1,"move":true,"ratio":20453},{"op":"place","depth":2,"move":true,"ratio":20453}],[{"op":"place","depth":1,"move":true,"ratio":20597},{"op":"place","depth":2,"move":true,"ratio":20597}],[{"op":"place","depth":1,"move":true,"ratio":20741},{"op":"place","depth":2,"move":true,"ratio":20741}],[{"op":"place","depth":1,"move":true,"ratio":20885},{"op":"place","depth":2,"move":true,"ratio":20885}],[{"op":"place","depth":1,"move":true,"ratio":21029},{"op":"place","depth":2,"move":true,"ratio":21029}],[{"op":"place","depth":1,"move":true,"ratio":21173},{"op":"place","depth":2,"move":true,"ratio":21173}],[{"op":"place","depth":1,"move":true,"ratio":21317},{"op":"place","depth":2,"move":true,"ratio":21317}],[{"op":"place","depth":1,"move":true,"ratio":21461},{"op":"place","depth":2,"move":true,"ratio":21461}],[{"op":"place","depth":1,"move":true,"ratio":21605},{"op":"place","depth":2,"move":true,"ratio":21605}],[{"op":"place","depth":1,"move":true,"ratio":21749},{"op":"place","depth":2,"move":true,"ratio":21749}],[{"op":"place","depth":1,"move":true,"ratio":21893},{"op":"place","depth":2,"move":true,"ratio":21893}],[{"op":"place","depth":1,"move":true,"ratio":22037},{"op":"place","depth":2,"move":true,"ratio":22037}],[{"op":"place","depth":1,"move":true,"ratio":22181},{"op":"place","depth":2,"move":true,"ratio":22181}],[{"op":"place","depth":1,"move":true,"ratio":22325},{"op":"place","depth":2,"move":true,"ratio":22325}],[{"op":"place","depth":1,"move":true,"ratio":22469},{"op":"place","depth":2,"move":true,"ratio":22469}],[{"op":"place","depth":1,"move":true,"ratio":22614},{"op":"place","depth":2,"move":true,"ratio":22614}],[{"op":"place","depth":1,"move":true,"ratio":22758},{"op":"place","depth":2,"move":true,"ratio":22758}],[{"op":"place","depth":1,"move":true,"ratio":22902},{"op":"place","depth":2,"move":true,"ratio":22902}],[{"op":"place","depth":1,"move":true,"ratio":23046},{"op":"place","depth":2,"move":true,"ratio":23046}],[{"op":"place","depth":1,"move":true,"ratio":23190},{"op":"place","depth":2,"move":true,"ratio":23190}],[{"op":"place","depth":1,"move":true,"ratio":23334},{"op":"place","depth":2,"move":true,"ratio":23334}],[{"op":"place","depth":1,"move":true,"ratio":23478},{"op":"place","depth":2,"move":true,"ratio":23478}],[{"op":"place","depth":1,"move":true,"ratio":23622},{"op":"place","depth":2,"move":true,"ratio":23622}],[{"op":"place","depth":1,"move":true,"ratio":23766},{"op":"place","depth":2,"move":true,"ratio":23766}],[{"op":"place","depth":1,"move":true,"ratio":23910},{"op":"place","depth":2,"move":true,"ratio":23910}],[{"op":"place","depth":1,"move":true,"ratio":24054},{"op":"place","depth":2,"move":true,"ratio":24054}],[{"op":"place","depth":1,"move":true,"ratio":24198},{"op":"place","depth":2,"move":true,"ratio":24198}],[{"op":"place","depth":1,"move":true,"ratio":24342},{"op":"place","depth":2,"move":true,"ratio":24342}],[{"op":"place","depth":1,"move":true,"ratio":24486},{"op":"place","depth":2,"move":true,"ratio":24486}],[{"op":"place","depth":1,"move":true,"ratio":24630},{"op":"place","depth":2,"move":true,"ratio":24630}],[{"op":"place","depth":1,"move":true,"ratio":24774},{"op":"place","depth":2,"move":true,"ratio":24774}],[{"op":"place","depth":1,"move":true,"ratio":24918},{"op":"place","depth":2,"move":true,"ratio":24918}],[{"op":"place","depth":1,"move":true,"ratio":25062},{"op":"place","depth":2,"move":true,"ratio":25062}],[{"op":"place","depth":1,"move":true,"ratio":25206},{"op":"place","depth":2,"move":true,"ratio":25206}],[{"op":"place","depth":1,"move":true,"ratio":25350},{"op":"place","depth":2,"move":true,"ratio":25350}],[{"op":"place","depth":1,"move":true,"ratio":25494},{"op":"place","depth":2,"move":true,"ratio":25494}],[{"op":"place","depth":1,"move":true,"ratio":25638},{"op":"place","depth":2,"move":true,"ratio":25638}],[{"op":"place","depth":1,"move":true,"ratio":25782},{"op":"place","depth":2,"move":true,"ratio":25782}],[{"op":"place","depth":1,"move":true,"ratio":25926},{"op":"place","depth":2,"move":true,"ratio":25926}],[{"op":"place","depth":1,"move":true,"ratio":26070},{"op":"place","depth":2,"move":true,"ratio":26070}],[{"op":"place","depth":1,"move":true,"ratio":26214},{"op":"place","depth":2,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":26358},{"op":"place","depth":2,"move":true,"ratio":26358}],[{"op":"place","depth":1,"move":true,"ratio":26502},{"op":"place","depth":2,"move":true,"ratio":26502}],[{"op":"place","depth":1,"move":true,"ratio":26647},{"op":"place","depth":2,"move":true,"ratio":26647}],[{"op":"place","depth":1,"move":true,"ratio":26791},{"op":"place","depth":2,"move":true,"ratio":26791}],[{"op":"place","depth":1,"move":true,"ratio":26935},{"op":"place","depth":2,"move":true,"ratio":26935}],[{"op":"place","depth":1,"move":true,"ratio":27079},{"op":"place","depth":2,"move":true,"ratio":27079}],[{"op":"place","depth":1,"move":true,"ratio":27223},{"op":"place","depth":2,"move":true,"ratio":27223}],[{"op":"place","depth":1,"move":true,"ratio":27367},{"op":"place","depth":2,"move":true,"ratio":27367}],[{"op":"place","depth":1,"move":true,"ratio":27511},{"op":"place","depth":2,"move":true,"ratio":27511}],[{"op":"place","depth":1,"move":true,"ratio":27655},{"op":"place","depth":2,"move":true,"ratio":27655}],[{"op":"place","depth":1,"move":true,"ratio":27799},{"op":"place","depth":2,"move":true,"ratio":27799}],[{"op":"place","depth":1,"move":true,"ratio":27943},{"op":"place","depth":2,"move":true,"ratio":27943}],[{"op":"place","depth":1,"move":true,"ratio":28087},{"op":"place","depth":2,"move":true,"ratio":28087}],[{"op":"place","depth":1,"move":true,"ratio":28231},{"op":"place","depth":2,"move":true,"ratio":28231}],[{"op":"place","depth":1,"move":true,"ratio":28375},{"op":"place","depth":2,"move":true,"ratio":28375}],[{"op":"place","depth":1,"move":true,"ratio":28519},{"op":"place","depth":2,"move":true,"ratio":28519}],[{"op":"place","depth":1,"move":true,"ratio":28663},{"op":"place","depth":2,"move":true,"ratio":28663}],[{"op":"place","depth":1,"move":true,"ratio":28807},{"op":"place","depth":2,"move":true,"ratio":28807}],[{"op":"place","depth":1,"move":true,"ratio":28951},{"op":"place","depth":2,"move":true,"ratio":28951}],[{"op":"place","depth":1,"move":true,"ratio":29095},{"op":"place","depth":2,"move":true,"ratio":29095}],[{"op":"place","depth":1,"move":true,"ratio":29239},{"op":"place","depth":2,"move":true,"ratio":29239}],[{"op":"place","depth":1,"move":true,"ratio":29383},{"op":"place","depth":2,"move":true,"ratio":29383}],[{"op":"place","depth":1,"move":true,"ratio":29527},{"op":"place","depth":2,"move":true,"ratio":29527}],[{"op":"place","depth":1,"move":true,"ratio":29671},{"op":"place","depth":2,"move":true,"ratio":29671}],[{"op":"place","depth":1,"move":true,"ratio":29815},{"op":"place","depth":2,"move":true,"ratio":29815}],[{"op":"place","depth":1,"move":true,"ratio":29959},{"op":"place","depth":2,"move":true,"ratio":29959}],[{"op":"place","depth":1,"move":true,"ratio":30103},{"op":"place","depth":2,"move":true,"ratio":30103}],[{"op":"place","depth":1,"move":true,"ratio":30247},{"op":"place","depth":2,"move":true,"ratio":30247}],[{"op":"place","depth":1,"move":true,"ratio":30391},{"op":"place","depth":2,"move":true,"ratio":30391}],[{"op":"place","depth":1,"move":true,"ratio":30535},{"op":"place","depth":2,"move":true,"ratio":30535}],[{"op":"place","depth":1,"move":true,"ratio":30679},{"op":"place","depth":2,"move":true,"ratio":30679}],[{"op":"place","depth":1,"move":true,"ratio":30824},{"op":"place","depth":2,"move":true,"ratio":30824}],[{"op":"place","depth":1,"move":true,"ratio":30968},{"op":"place","depth":2,"move":true,"ratio":30968}],[{"op":"place","depth":1,"move":true,"ratio":31112},{"op":"place","depth":2,"move":true,"ratio":31112}],[{"op":"place","depth":1,"move":true,"ratio":31256},{"op":"place","depth":2,"move":true,"ratio":31256}],[{"op":"place","depth":1,"move":true,"ratio":31400},{"op":"place","depth":2,"move":true,"ratio":31400}],[{"op":"place","depth":1,"move":true,"ratio":31544},{"op":"place","depth":2,"move":true,"ratio":31544}],[{"op":"place","depth":1,"move":true,"ratio":31688},{"op":"place","depth":2,"move":true,"ratio":31688}],[{"op":"place","depth":1,"move":true,"ratio":31832},{"op":"place","depth":2,"move":true,"ratio":31832}],[{"op":"place","depth":1,"move":true,"ratio":31976},{"op":"place","depth":2,"move":true,"ratio":31976}],[{"op":"place","depth":1,"move":true,"ratio":32120},{"op":"place","depth":2,"move":true,"ratio":32120}],[{"op":"place","depth":1,"move":true,"ratio":32264},{"op":"place","depth":2,"move":true,"ratio":32264}],[{"op":"place","depth":1,"move":true,"ratio":32408},{"op":"place","depth":2,"move":true,"ratio":32408}],[{"op":"place","depth":1,"move":true,"ratio":32552},{"op":"place","depth":2,"move":true,"ratio":32552}],[{"op":"place","depth":1,"move":true,"ratio":32696},{"op":"place","depth":2,"move":true,"ratio":32696}],[{"op":"place","depth":1,"move":true,"ratio":32840},{"op":"place","depth":2,"move":true,"ratio":32840}],[{"op":"place","depth":1,"move":true,"ratio":32984},{"op":"place","depth":2,"move":true,"ratio":32984}],[{"op":"place","depth":1,"move":true,"ratio":33128},{"op":"place","depth":2,"move":true,"ratio":33128}],[{"op":"place","depth":1,"move":true,"ratio":33272},{"op":"place","depth":2,"move":true,"ratio":33272}],[{"op":"place","depth":1,"move":true,"ratio":33416},{"op":"place","depth":2,"move":true,"ratio":33416}],[{"op":"place","depth":1,"move":true,"ratio":33560},{"op":"place","depth":2,"move":true,"ratio":33560}],[{"op":"place","depth":1,"move":true,"ratio":33704},{"op":"place","depth":2,"move":true,"ratio":33704}],[{"op":"place","depth":1,"move":true,"ratio":33848},{"op":"place","depth":2,"move":true,"ratio":33848}],[{"op":"place","depth":1,"move":true,"ratio":33992},{"op":"place","depth":2,"move":true,"ratio":33992}],[{"op":"place","depth":1,"move":true,"ratio":34136},{"op":"place","depth":2,"move":true,"ratio":34136}],[{"op":"place","depth":1,"move":true,"ratio":34280},{"op":"place","depth":2,"move":true,"ratio":34280}],[{"op":"place","depth":1,"move":true,"ratio":34424},{"op":"place","depth":2,"move":true,"ratio":34424}],[{"op":"place","depth":1,"move":true,"ratio":34568},{"op":"place","depth":2,"move":true,"ratio":34568}],[{"op":"place","depth":1,"move":true,"ratio":34712},{"op":"place","depth":2,"move":true,"ratio":34712}],[{"op":"place","depth":1,"move":true,"ratio":34857},{"op":"place","depth":2,"move":true,"ratio":34857}],[{"op":"place","depth":1,"move":true,"ratio":35001},{"op":"place","depth":2,"move":true,"ratio":35001}],[{"op":"place","depth":1,"move":true,"ratio":35145},{"op":"place","depth":2,"move":true,"ratio":35145}],[{"op":"place","depth":1,"move":true,"ratio":35289},{"op":"place","depth":2,"move":true,"ratio":35289}],[{"op":"place","depth":1,"move":true,"ratio":35433},{"op":"place","depth":2,"move":true,"ratio":35433}],[{"op":"place","depth":1,"move":true,"ratio":35577},{"op":"place","depth":2,"move":true,"ratio":35577}],[{"op":"place","depth":1,"move":true,"ratio":35721},{"op":"place","depth":2,"move":true,"ratio":35721}],[{"op":"place","depth":1,"move":true,"ratio":35865},{"op":"place","depth":2,"move":true,"ratio":35865}],[{"op":"place","depth":1,"move":true,"ratio":36009},{"op":"place","depth":2,"move":true,"ratio":36009}],[{"op":"place","depth":1,"move":true,"ratio":36153},{"op":"place","depth":2,"move":true,"ratio":36153}],[{"op":"place","depth":1,"move":true,"ratio":36297},{"op":"place","depth":2,"move":true,"ratio":36297}],[{"op":"place","depth":1,"move":true,"ratio":36441},{"op":"place","depth":2,"move":true,"ratio":36441}],[{"op":"place","depth":1,"move":true,"ratio":36585},{"op":"place","depth":2,"move":true,"ratio":36585}],[{"op":"place","depth":1,"move":true,"ratio":36729},{"op":"place","depth":2,"move":true,"ratio":36729}],[{"op":"place","depth":1,"move":true,"ratio":36873},{"op":"place","depth":2,"move":true,"ratio":36873}],[{"op":"place","depth":1,"move":true,"ratio":37017},{"op":"place","depth":2,"move":true,"ratio":37017}],[{"op":"place","depth":1,"move":true,"ratio":37161},{"op":"place","depth":2,"move":true,"ratio":37161}],[{"op":"place","depth":1,"move":true,"ratio":37305},{"op":"place","depth":2,"move":true,"ratio":37305}],[{"op":"place","depth":1,"move":true,"ratio":37449},{"op":"place","depth":2,"move":true,"ratio":37449}],[{"op":"place","depth":1,"move":true,"ratio":37593},{"op":"place","depth":2,"move":true,"ratio":37593}],[{"op":"place","depth":1,"move":true,"ratio":37737},{"op":"place","depth":2,"move":true,"ratio":37737}],[{"op":"place","depth":1,"move":true,"ratio":37881},{"op":"place","depth":2,"move":true,"ratio":37881}],[{"op":"place","depth":1,"move":true,"ratio":38025},{"op":"place","depth":2,"move":true,"ratio":38025}],[{"op":"place","depth":1,"move":true,"ratio":38169},{"op":"place","depth":2,"move":true,"ratio":38169}],[{"op":"place","depth":1,"move":true,"ratio":38313},{"op":"place","depth":2,"move":true,"ratio":38313}],[{"op":"place","depth":1,"move":true,"ratio":38457},{"op":"place","depth":2,"move":true,"ratio":38457}],[{"op":"place","depth":1,"move":true,"ratio":38601},{"op":"place","depth":2,"move":true,"ratio":38601}],[{"op":"place","depth":1,"move":true,"ratio":38745},{"op":"place","depth":2,"move":true,"ratio":38745}],[{"op":"place","depth":1,"move":true,"ratio":38889},{"op":"place","depth":2,"move":true,"ratio":38889}],[{"op":"place","depth":1,"move":true,"ratio":39034},{"op":"place","depth":2,"move":true,"ratio":39034}],[{"op":"place","depth":1,"move":true,"ratio":39178},{"op":"place","depth":2,"move":true,"ratio":39178}],[{"op":"place","depth":1,"move":true,"ratio":39322},{"op":"place","depth":2,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":39466},{"op":"place","depth":2,"move":true,"ratio":39466}],[{"op":"place","depth":1,"move":true,"ratio":39610},{"op":"place","depth":2,"move":true,"ratio":39610}],[{"op":"place","depth":1,"move":true,"ratio":39754},{"op":"place","depth":2,"move":true,"ratio":39754}],[{"op":"place","depth":1,"move":true,"ratio":39898},{"op":"place","depth":2,"move":true,"ratio":39898}],[{"op":"place","depth":1,"move":true,"ratio":40042},{"op":"place","depth":2,"move":true,"ratio":40042}],[{"op":"place","depth":1,"move":true,"ratio":40186},{"op":"place","depth":2,"move":true,"ratio":40186}],[{"op":"place","depth":1,"move":true,"ratio":40330},{"op":"place","depth":2,"move":true,"ratio":40330}],[{"op":"place","depth":1,"move":true,"ratio":40474},{"op":"place","depth":2,"move":true,"ratio":40474}],[{"op":"place","depth":1,"move":true,"ratio":40618},{"op":"place","depth":2,"move":true,"ratio":40618}],[{"op":"place","depth":1,"move":true,"ratio":40762},{"op":"place","depth":2,"move":true,"ratio":40762}],[{"op":"place","depth":1,"move":true,"ratio":40906},{"op":"place","depth":2,"move":true,"ratio":40906}],[{"op":"place","depth":1,"move":true,"ratio":41050},{"op":"place","depth":2,"move":true,"ratio":41050}],[{"op":"place","depth":1,"move":true,"ratio":41194},{"op":"place","depth":2,"move":true,"ratio":41194}],[{"op":"place","depth":1,"move":true,"ratio":41338},{"op":"place","depth":2,"move":true,"ratio":41338}],[{"op":"place","depth":1,"move":true,"ratio":41482},{"op":"place","depth":2,"move":true,"ratio":41482}],[{"op":"place","depth":1,"move":true,"ratio":41626},{"op":"place","depth":2,"move":true,"ratio":41626}],[{"op":"place","depth":1,"move":true,"ratio":41770},{"op":"place","depth":2,"move":true,"ratio":41770}],[{"op":"place","depth":1,"move":true,"ratio":41914},{"op":"place","depth":2,"move":true,"ratio":41914}],[{"op":"place","depth":1,"move":true,"ratio":42058},{"op":"place","depth":2,"move":true,"ratio":42058}],[{"op":"place","depth":1,"move":true,"ratio":42202},{"op":"place","depth":2,"move":true,"ratio":42202}],[{"op":"place","depth":1,"move":true,"ratio":42346},{"op":"place","depth":2,"move":true,"ratio":42346}],[{"op":"place","depth":1,"move":true,"ratio":42490},{"op":"place","depth":2,"move":true,"ratio":42490}],[{"op":"place","depth":1,"move":true,"ratio":42634},{"op":"place","depth":2,"move":true,"ratio":42634}],[{"op":"place","depth":1,"move":true,"ratio":42778},{"op":"place","depth":2,"move":true,"ratio":42778}],[{"op":"place","depth":1,"move":true,"ratio":42922},{"op":"place","depth":2,"move":true,"ratio":42922}],[{"op":"place","depth":1,"move":true,"ratio":43067},{"op":"place","depth":2,"move":true,"ratio":43067}],[{"op":"place","depth":1,"move":true,"ratio":43211},{"op":"place","depth":2,"move":true,"ratio":43211}],[{"op":"place","depth":1,"move":true,"ratio":43355},{"op":"place","depth":2,"move":true,"ratio":43355}],[{"op":"place","depth":1,"move":true,"ratio":43499},{"op":"place","depth":2,"move":true,"ratio":43499}],[{"op":"place","depth":1,"move":true,"ratio":43643},{"op":"place","depth":2,"move":true,"ratio":43643}],[{"op":"place","depth":1,"move":true,"ratio":43787},{"op":"place","depth":2,"move":true,"ratio":43787}],[{"op":"place","depth":1,"move":true,"ratio":43931},{"op":"place","depth":2,"move":true,"ratio":43931}],[{"op":"place","depth":1,"move":true,"ratio":44075},{"op":"place","depth":2,"move":true,"ratio":44075}],[{"op":"place","depth":1,"move":true,"ratio":44219},{"op":"place","depth":2,"move":true,"ratio":44219}],[{"op":"place","depth":1,"move":true,"ratio":44363},{"op":"place","depth":2,"move":true,"ratio":44363}],[{"op":"place","depth":1,"move":true,"ratio":44507},{"op":"place","depth":2,"move":true,"ratio":44507}],[{"op":"place","depth":1,"move":true,"ratio":44651},{"op":"place","depth":2,"move":true,"ratio":44651}],[{"op":"place","depth":1,"move":true,"ratio":44795},{"op":"place","depth":2,"move":true,"ratio":44795}],[{"op":"place","depth":1,"move":true,"ratio":44939},{"op":"place","depth":2,"move":true,"ratio":44939}],[{"op":"place","depth":1,"move":true,"ratio":45083},{"op":"place","depth":2,"move":true,"ratio":45083}],[{"op":"place","depth":1,"move":true,"ratio":45227},{"op":"place","depth":2,"move":true,"ratio":45227}],[{"op":"place","depth":1,"move":true,"ratio":45371},{"op":"place","depth":2,"move":true,"ratio":45371}],[{"op":"place","depth":1,"move":true,"ratio":45515},{"op":"place","depth":2,"move":true,"ratio":45515}],[{"op":"place","depth":1,"move":true,"ratio":45659},{"op":"place","depth":2,"move":true,"ratio":45659}],[{"op":"place","depth":1,"move":true,"ratio":45803},{"op":"place","depth":2,"move":true,"ratio":45803}],[{"op":"place","depth":1,"move":true,"ratio":45947},{"op":"place","depth":2,"move":true,"ratio":45947}],[{"op":"place","depth":1,"move":true,"ratio":46091},{"op":"place","depth":2,"move":true,"ratio":46091}],[{"op":"place","depth":1,"move":true,"ratio":46235},{"op":"place","depth":2,"move":true,"ratio":46235}],[{"op":"place","depth":1,"move":true,"ratio":46379},{"op":"place","depth":2,"move":true,"ratio":46379}],[{"op":"place","depth":1,"move":true,"ratio":46523},{"op":"place","depth":2,"move":true,"ratio":46523}],[{"op":"place","depth":1,"move":true,"ratio":46667},{"op":"place","depth":2,"move":true,"ratio":46667}],[{"op":"place","depth":1,"move":true,"ratio":46811},{"op":"place","depth":2,"move":true,"ratio":46811}],[{"op":"place","depth":1,"move":true,"ratio":46955},{"op":"place","depth":2,"move":true,"ratio":46955}],[{"op":"place","depth":1,"move":true,"ratio":47099},{"op":"place","depth":2,"move":true,"ratio":47099}],[{"op":"place","depth":1,"move":true,"ratio":47244},{"op":"place","depth":2,"move":true,"ratio":47244}],[{"op":"place","depth":1,"move":true,"ratio":47388},{"op":"place","depth":2,"move":true,"ratio":47388}],[{"op":"place","depth":1,"move":true,"ratio":47532},{"op":"place","depth":2,"move":true,"ratio":47532}],[{"op":"place","depth":1,"move":true,"ratio":47676},{"op":"place","depth":2,"move":true,"ratio":47676}],[{"op":"place","depth":1,"move":true,"ratio":47820},{"op":"place","depth":2,"move":true,"ratio":47820}],[{"op":"place","depth":1,"move":true,"ratio":47964},{"op":"place","depth":2,"move":true,"ratio":47964}],[{"op":"place","depth":1,"move":true,"ratio":48108},{"op":"place","depth":2,"move":true,"ratio":48108}],[{"op":"place","depth":1,"move":true,"ratio":48252},{"op":"place","depth":2,"move":true,"ratio":48252}],[{"op":"place","depth":1,"move":true,"ratio":48396},{"op":"place","depth":2,"move":true,"ratio":48396}],[{"op":"place","depth":1,"move":true,"ratio":48540},{"op":"place","depth":2,"move":true,"ratio":48540}],[{"op":"place","depth":1,"move":true,"ratio":48684},{"op":"place","depth":2,"move":true,"ratio":48684}],[{"op":"place","depth":1,"move":true,"ratio":48828},{"op":"place","depth":2,"move":true,"ratio":48828}],[{"op":"place","depth":1,"move":true,"ratio":48972},{"op":"place","depth":2,"move":true,"ratio":48972}],[{"op":"place","depth":1,"move":true,"ratio":49116},{"op":"place","depth":2,"move":true,"ratio":49116}],[{"op":"place","depth":1,"move":true,"ratio":49260},{"op":"place","depth":2,"move":true,"ratio":49260}],[{"op":"place","depth":1,"move":true,"ratio":49404},{"op":"place","depth":2,"move":true,"ratio":49404}],[{"op":"place","depth":1,"move":true,"ratio":49548},{"op":"place","depth":2,"move":true,"ratio":49548}],[{"op":"place","depth":1,"move":true,"ratio":49692},{"op":"place","depth":2,"move":true,"ratio":49692}],[{"op":"place","depth":1,"move":true,"ratio":49836},{"op":"place","depth":2,"move":true,"ratio":49836}],[{"op":"place","depth":1,"move":true,"ratio":49980},{"op":"place","depth":2,"move":true,"ratio":49980}],[{"op":"place","depth":1,"move":true,"ratio":50124},{"op":"place","depth":2,"move":true,"ratio":50124}],[{"op":"place","depth":1,"move":true,"ratio":50268},{"op":"place","depth":2,"move":true,"ratio":50268}],[{"op":"place","depth":1,"move":true,"ratio":50412},{"op":"place","depth":2,"move":true,"ratio":50412}],[{"op":"place","depth":1,"move":true,"ratio":50556},{"op":"place","depth":2,"move":true,"ratio":50556}],[{"op":"place","depth":1,"move":true,"ratio":50700},{"op":"place","depth":2,"move":true,"ratio":50700}],[{"op":"place","depth":1,"move":true,"ratio":50844},{"op":"place","depth":2,"move":true,"ratio":50844}],[{"op":"place","depth":1,"move":true,"ratio":50988},{"op":"place","depth":2,"move":true,"ratio":50988}],[{"op":"place","depth":1,"move":true,"ratio":51132},{"op":"place","depth":2,"move":true,"ratio":51132}],[{"op":"place","depth":1,"move":true,"ratio":51277},{"op":"place","depth":2,"move":true,"ratio":51277}],[{"op":"place","depth":1,"move":true,"ratio":51421},{"op":"place","depth":2,"move":true,"ratio":51421}],[{"op":"place","depth":1,"move":true,"ratio":51565},{"op":"place","depth":2,"move":true,"ratio":51565}],[{"op":"place","depth":1,"move":true,"ratio":51709},{"op":"place","depth":2,"move":true,"ratio":51709}],[{"op":"place","depth":1,"move":true,"ratio":51853},{"op":"place","depth":2,"move":true,"ratio":51853}],[{"op":"place","depth":1,"move":true,"ratio":51997},{"op":"place","depth":2,"move":true,"ratio":51997}],[{"op":"place","depth":1,"move":true,"ratio":52141},{"op":"place","depth":2,"move":true,"ratio":52141}],[{"op":"place","depth":1,"move":true,"ratio":52285},{"op":"place","depth":2,"move":true,"ratio":52285}],[{"op":"place","depth":1,"move":true,"ratio":52429},{"op":"place","depth":2,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":52573},{"op":"place","depth":2,"move":true,"ratio":52573}],[{"op":"place","depth":1,"move":true,"ratio":52717},{"op":"place","depth":2,"move":true,"ratio":52717}],[{"op":"place","depth":1,"move":true,"ratio":52861},{"op":"place","depth":2,"move":true,"ratio":52861}],[{"op":"place","depth":1,"move":true,"ratio":53005},{"op":"place","depth":2,"move":true,"ratio":53005}],[{"op":"place","depth":1,"move":true,"ratio":53149},{"op":"place","depth":2,"move":true,"ratio":53149}],[{"op":"place","depth":1,"move":true,"ratio":53293},{"op":"place","depth":2,"move":true,"ratio":53293}],[{"op":"place","depth":1,"move":true,"ratio":53437},{"op":"place","depth":2,"move":true,"ratio":53437}],[{"op":"place","depth":1,"move":true,"ratio":53581},{"op":"place","depth":2,"move":true,"ratio":53581}],[{"op":"place","depth":1,"move":true,"ratio":53725},{"op":"place","depth":2,"move":true,"ratio":53725}],[{"op":"place","depth":1,"move":true,"ratio":53869},{"op":"place","depth":2,"move":true,"ratio":53869}],[{"op":"place","depth":1,"move":true,"ratio":54013},{"op":"place","depth":2,"move":true,"ratio":54013}],[{"op":"place","depth":1,"move":true,"ratio":54157},{"op":"place","depth":2,"move":true,"ratio":54157}],[{"op":"place","depth":1,"move":true,"ratio":54301},{"op":"place","depth":2,"move":true,"ratio":54301}],[{"op":"place","depth":1,"move":true,"ratio":54445},{"op":"place","depth":2,"move":true,"ratio":54445}],[{"op":"place","depth":1,"move":true,"ratio":54589},{"op":"place","depth":2,"move":true,"ratio":54589}],[{"op":"place","depth":1,"move":true,"ratio":54733},{"op":"place","depth":2,"move":true,"ratio":54733}],[{"op":"place","depth":1,"move":true,"ratio":54877},{"op":"place","depth":2,"move":true,"ratio":54877}],[{"op":"place","depth":1,"move":true,"ratio":55021},{"op":"place","depth":2,"move":true,"ratio":55021}],[{"op":"place","depth":1,"move":true,"ratio":55165},{"op":"place","depth":2,"move":true,"ratio":55165}],[{"op":"place","depth":1,"move":true,"ratio":55310},{"op":"place","depth":2,"move":true,"ratio":55310}],[{"op":"place","depth":1,"move":true,"ratio":55454},{"op":"place","depth":2,"move":true,"ratio":55454}],[{"op":"place","depth":1,"move":true,"ratio":55598},{"op":"place","depth":2,"move":true,"ratio":55598}],[{"op":"place","depth":1,"move":true,"ratio":55742},{"op":"place","depth":2,"move":true,"ratio":55742}],[{"op":"place","depth":1,"move":true,"ratio":55886},{"op":"place","depth":2,"move":true,"ratio":55886}],[{"op":"place","depth":1,"move":true,"ratio":56030},{"op":"place","depth":2,"move":true,"ratio":56030}],[{"op":"place","depth":1,"move":true,"ratio":56174},{"op":"place","depth":2,"move":true,"ratio":56174}],[{"op":"place","depth":1,"move":true,"ratio":56318},{"op":"place","depth":2,"move":true,"ratio":56318}],[{"op":"place","depth":1,"move":true,"ratio":56462},{"op":"place","depth":2,"move":true,"ratio":56462}],[{"op":"place","depth":1,"move":true,"ratio":56606},{"op":"place","depth":2,"move":true,"ratio":56606}],[{"op":"place","depth":1,"move":true,"ratio":56750},{"op":"place","depth":2,"move":true,"ratio":56750}],[{"op":"place","depth":1,"move":true,"ratio":56894},{"op":"place","depth":2,"move":true,"ratio":56894}],[{"op":"place","depth":1,"move":true,"ratio":57038},{"op":"place","depth":2,"move":true,"ratio":57038}],[{"op":"place","depth":1,"move":true,"ratio":57182},{"op":"place","depth":2,"move":true,"ratio":57182}],[{"op":"place","depth":1,"move":true,"ratio":57326},{"op":"place","depth":2,"move":true,"ratio":57326}],[{"op":"place","depth":1,"move":true,"ratio":57470},{"op":"place","depth":2,"move":true,"ratio":57470}],[{"op":"place","depth":1,"move":true,"ratio":57614},{"op":"place","depth":2,"move":true,"ratio":57614}],[{"op":"place","depth":1,"move":true,"ratio":57758},{"op":"place","depth":2,"move":true,"ratio":57758}],[{"op":"place","depth":1,"move":true,"ratio":57902},{"op":"place","depth":2,"move":true,"ratio":57902}],[{"op":"place","depth":1,"move":true,"ratio":58046},{"op":"place","depth":2,"move":true,"ratio":58046}],[{"op":"place","depth":1,"move":true,"ratio":58190},{"op":"place","depth":2,"move":true,"ratio":58190}],[{"op":"place","depth":1,"move":true,"ratio":58334},{"op":"place","depth":2,"move":true,"ratio":58334}],[{"op":"place","depth":1,"move":true,"ratio":58478},{"op":"place","depth":2,"move":true,"ratio":58478}],[{"op":"place","depth":1,"move":true,"ratio":58622},{"op":"place","depth":2,"move":true,"ratio":58622}],[{"op":"place","depth":1,"move":true,"ratio":58766},{"op":"place","depth":2,"move":true,"ratio":58766}],[{"op":"place","depth":1,"move":true,"ratio":58910},{"op":"place","depth":2,"move":true,"ratio":58910}],[{"op":"place","depth":1,"move":true,"ratio":59054},{"op":"place","depth":2,"move":true,"ratio":59054}],[{"op":"place","depth":1,"move":true,"ratio":59198},{"op":"place","depth":2,"move":true,"ratio":59198}],[{"op":"place","depth":1,"move":true,"ratio":59342},{"op":"place","depth":2,"move":true,"ratio":59342}],[{"op":"place","depth":1,"move":true,"ratio":59487},{"op":"place","depth":2,"move":true,"ratio":59487}],[{"op":"place","depth":1,"move":true,"ratio":59631},{"op":"place","depth":2,"move":true,"ratio":59631}],[{"op":"place","depth":1,"move":true,"ratio":59775},{"op":"place","depth":2,"move":true,"ratio":59775}],[{"op":"place","depth":1,"move":true,"ratio":59919},{"op":"place","depth":2,"move":true,"ratio":59919}],[{"op":"place","depth":1,"move":true,"ratio":60063},{"op":"place","depth":2,"move":true,"ratio":60063}],[{"op":"place","depth":1,"move":true,"ratio":60207},{"op":"place","depth":2,"move":true,"ratio":60207}],[{"op":"place","depth":1,"move":true,"ratio":60351},{"op":"place","depth":2,"move":true,"ratio":60351}],[{"op":"place","depth":1,"move":true,"ratio":60495},{"op":"place","depth":2,"move":true,"ratio":60495}],[{"op":"place","depth":1,"move":true,"ratio":60639},{"op":"place","depth":2,"move":true,"ratio":60639}],[{"op":"place","depth":1,"move":true,"ratio":60783},{"op":"place","depth":2,"move":true,"ratio":60783}],[{"op":"place","depth":1,"move":true,"ratio":60927},{"op":"place","depth":2,"move":true,"ratio":60927}],[{"op":"place","depth":1,"move":true,"ratio":61071},{"op":"place","depth":2,"move":true,"ratio":61071}],[{"op":"place","depth":1,"move":true,"ratio":61215},{"op":"place","depth":2,"move":true,"ratio":61215}],[{"op":"place","depth":1,"move":true,"ratio":61359},{"op":"place","depth":2,"move":true,"ratio":61359}],[{"op":"place","depth":1,"move":true,"ratio":61503},{"op":"place","depth":2,"move":true,"ratio":61503}],[{"op":"place","depth":1,"move":true,"ratio":61647},{"op":"place","depth":2,"move":true,"ratio":61647}],[{"op":"place","depth":1,"move":true,"ratio":61791},{"op":"place","depth":2,"move":true,"ratio":61791}],[{"op":"place","depth":1,"move":true,"ratio":61935},{"op":"place","depth":2,"move":true,"ratio":61935}],[{"op":"place","depth":1,"move":true,"ratio":62079},{"op":"place","depth":2,"move":true,"ratio":62079}],[{"op":"place","depth":1,"move":true,"ratio":62223},{"op":"place","depth":2,"move":true,"ratio":62223}],[{"op":"place","depth":1,"move":true,"ratio":62367},{"op":"place","depth":2,"move":true,"ratio":62367}],[{"op":"place","depth":1,"move":true,"ratio":62511},{"op":"place","depth":2,"move":true,"ratio":62511}],[{"op":"place","depth":1,"move":true,"ratio":62655},{"op":"place","depth":2,"move":true,"ratio":62655}],[{"op":"place","depth":1,"move":true,"ratio":62799},{"op":"place","depth":2,"move":true,"ratio":62799}],[{"op":"place","depth":1,"move":true,"ratio":62943},{"op":"place","depth":2,"move":true,"ratio":62943}],[{"op":"place","depth":1,"move":true,"ratio":63087},{"op":"place","depth":2,"move":true,"ratio":63087}],[{"op":"place","depth":1,"move":true,"ratio":63231},{"op":"place","depth":2,"move":true,"ratio":63231}],[{"op":"place","depth":1,"move":true,"ratio":63375},{"op":"place","depth":2,"move":true,"ratio":63375}],[{"op":"place","depth":1,"move":true,"ratio":63520},{"op":"place","depth":2,"move":true,"ratio":63520}],[{"op":"place","depth":1,"move":true,"ratio":63664},{"op":"place","depth":2,"move":true,"ratio":63664}],[{"op":"place","depth":1,"move":true,"ratio":63808},{"op":"place","depth":2,"move":true,"ratio":63808}],[{"op":"place","depth":1,"move":true,"ratio":63952},{"op":"place","depth":2,"move":true,"ratio":63952}],[{"op":"place","depth":1,"move":true,"ratio":64096},{"op":"place","depth":2,"move":true,"ratio":64096}],[{"op":"place","depth":1,"move":true,"ratio":64240},{"op":"place","depth":2,"move":true,"ratio":64240}],[{"op":"place","depth":1,"move":true,"ratio":64384},{"op":"place","depth":2,"move":true,"ratio":64384}],[{"op":"place","depth":1,"move":true,"ratio":64528},{"op":"place","depth":2,"move":true,"ratio":64528}],[{"op":"place","depth":1,"move":true,"ratio":64672},{"op":"place","depth":2,"move":true,"ratio":64672}],[{"op":"place","depth":1,"move":true,"ratio":64816},{"op":"place","depth":2,"move":true,"ratio":64816}],[{"op":"place","depth":1,"move":true,"ratio":64960},{"op":"place","depth":2,"move":true,"ratio":64960}],[{"op":"place","depth":1,"move":true,"ratio":65104},{"op":"place","depth":2,"move":true,"ratio":65104}],[{"op":"place","depth":1,"move":true,"ratio":65248},{"op":"place","depth":2,"move":true,"ratio":65248}],[{"op":"place","depth":1,"move":true,"ratio":65392},{"op":"place","depth":2,"move":true,"ratio":65392}],[{"op":"remove","depth":2},{"op":"place","depth":1,"id":3,"move":true,"ratio":0},{"op":"place","depth":2,"id":4,"m":[1,0,0,1,0.0,0.0]}],[{"op":"remove","depth":2},{"op":"place","depth":1,"move":true,"ratio":27}],[{"op":"place","depth":1,"move":true,"ratio":109}],[{"op":"place","depth":1,"move":true,"ratio":246}],[{"op":"place","depth":1,"move":true,"ratio":437}],[{"op":"place","depth":1,"move":true,"ratio":682}],[{"op":"place","depth":1,"move":true,"ratio":983}],[{"op":"place","depth":1,"move":true,"ratio":1337}],[{"op":"place","depth":1,"move":true,"ratio":1747}],[{"op":"place","depth":1,"move":true,"ratio":2211}],[{"op":"place","depth":1,"move":true,"ratio":2730}],[{"op":"place","depth":1,"move":true,"ratio":3303}],[{"op":"place","depth":1,"move":true,"ratio":3931}],[{"op":"place","depth":1,"move":true,"ratio":4613}],[{"op":"place","depth":1,"move":true,"ratio":5350}],[{"op":"place","depth":1,"move":true,"ratio":6141}],[{"op":"place","depth":1,"move":true,"ratio":6988}],[{"op":"place","depth":1,"move":true,"ratio":7888}],[{"op":"place","depth":1,"move":true,"ratio":8843}],[{"op":"place","depth":1,"move":true,"ratio":9854}],[{"op":"place","depth":1,"move":true,"ratio":10918}],[{"op":"place","depth":1,"move":true,"ratio":12037}],[{"op":"place","depth":1,"move":true,"ratio":13211}],[{"op":"place","depth":1,"move":true,"ratio":14439}],[{"op":"place","depth":1,"move":true,"ratio":15722}],[{"op":"place","depth":1,"move":true,"ratio":17060}],[{"op":"place","depth":1,"move":true,"ratio":18451}],[{"op":"place","depth":1,"move":true,"ratio":19899}],[{"op":"place","depth":1,"move":true,"ratio":21399}],[{"op":"place","depth":1,"move":true,"ratio":22956}],[{"op":"place","depth":1,"move":true,"ratio":24566}],[{"op":"place","depth":1,"move":true,"ratio":26231}],[{"op":"place","depth":1,"move":true,"ratio":27950}],[{"op":"place","depth":1,"move":true,"ratio":29724}],[{"op":"place","depth":1,"move":true,"ratio":31553}],[{"op":"place","depth":1,"move":true,"ratio":33436}],[{"op":"place","depth":1,"move":true,"ratio":35375}],[{"op":"place","depth":1,"move":true,"ratio":37367}],[{"op":"place","depth":1,"move":true,"ratio":39415}],[{"op":"place","depth":1,"move":true,"ratio":41516}],[{"op":"place","depth":1,"move":true,"ratio":43673}],[{"op":"place","depth":1,"move":true,"ratio":45883}],[{"op":"place","depth":1,"move":true,"ratio":48149}],[{"op":"place","depth":1,"move":true,"ratio":50469}],[{"op":"place","depth":1,"move":true,"ratio":52844}],[{"op":"place","depth":1,"move":true,"ratio":55273}],[{"op":"place","depth":1,"move":true,"ratio":57758}],[{"op":"place","depth":1,"move":true,"ratio":60295}],[{"op":"place","depth":1,"move":true,"ratio":62889}],[{"op":"place","depth":1,"id":5,"move":true,"ratio":0}],[{"op":"place","depth":1,"move":true,"ratio":234}],[{"op":"place","depth":1,"move":true,"ratio":468}],[{"op":"place","depth":1,"move":true,"ratio":702}],[{"op":"place","depth":1,"move":true,"ratio":936}],[{"op":"place","depth":1,"move":true,"ratio":1170}],[{"op":"place","depth":1,"move":true,"ratio":1404}],[{"op":"place","depth":1,"move":true,"ratio":1638}],[{"op":"place","depth":1,"move":true,"ratio":1872}],[{"op":"place","depth":1,"move":true,"ratio":2107}],[{"op":"place","depth":1,"move":true,"ratio":2341}],[{"op":"place","depth":1,"move":true,"ratio":2575}],[{"op":"place","depth":1,"move":true,"ratio":2809}],[{"op":"place","depth":1,"move":true,"ratio":3043}],[{"op":"place","depth":1,"move":true,"ratio":3277}],[{"op":"place","depth":1,"move":true,"ratio":3511}],[{"op":"place","depth":1,"move":true,"ratio":3745}],[{"op":"place","depth":1,"move":true,"ratio":3979}],[{"op":"place","depth":1,"move":true,"ratio":4213}],[{"op":"place","depth":1,"move":true,"ratio":4447}],[{"op":"place","depth":1,"move":true,"ratio":4681}],[{"op":"place","depth":1,"move":true,"ratio":4915}],[{"op":"place","depth":1,"move":true,"ratio":5149}],[{"op":"place","depth":1,"move":true,"ratio":5383}],[{"op":"place","depth":1,"move":true,"ratio":5617}],[{"op":"place","depth":1,"move":true,"ratio":5851}],[{"op":"place","depth":1,"move":true,"ratio":6085}],[{"op":"place","depth":1,"move":true,"ratio":6320}],[{"op":"place","depth":1,"move":true,"ratio":6554}],[{"op":"place","depth":1,"move":true,"ratio":6788}],[{"op":"place","depth":1,"move":true,"ratio":7022}],[{"op":"place","depth":1,"move":true,"ratio":7256}],[{"op":"place","depth":1,"move":true,"ratio":7490}],[{"op":"place","depth":1,"move":true,"ratio":7724}],[{"op":"place","depth":1,"move":true,"ratio":7958}],[{"op":"place","depth":1,"move":true,"ratio":8192}],[{"op":"place","depth":1,"move":true,"ratio":8426}],[{"op":"place","depth":1,"move":true,"ratio":8660}],[{"op":"place","depth":1,"move":true,"ratio":8894}],[{"op":"place","depth":1,"move":true,"ratio":9128}],[{"op":"place","depth":1,"move":true,"ratio":9362}],[{"op":"place","depth":1,"move":true,"ratio":9596}],[{"op":"place","depth":1,"move":true,"ratio":9830}],[{"op":"place","depth":1,"move":true,"ratio":10064}],[{"op":"place","depth":1,"move":true,"ratio":10299}],[{"op":"place","depth":1,"move":true,"ratio":10533}],[{"op":"place","depth":1,"move":true,"ratio":10767}],[{"op":"place","depth":1,"move":true,"ratio":11001}],[{"op":"place","depth":1,"move":true,"ratio":11235}],[{"op":"place","depth":1,"move":true,"ratio":11469}],[{"op":"place","depth":1,"move":true,"ratio":11703}],[{"op":"place","depth":1,"move":true,"ratio":11937}],[{"op":"place","depth":1,"move":true,"ratio":12171}],[{"op":"place","depth":1,"move":true,"ratio":12405}],[{"op":"place","depth":1,"move":true,"ratio":12639}],[{"op":"place","depth":1,"move":true,"ratio":12873}],[{"op":"place","depth":1,"move":true,"ratio":13107}],[{"op":"place","depth":1,"move":true,"ratio":13341}],[{"op":"place","depth":1,"move":true,"ratio":13575}],[{"op":"place","depth":1,"move":true,"ratio":13809}],[{"op":"place","depth":1,"move":true,"ratio":14043}],[{"op":"place","depth":1,"move":true,"ratio":14277}],[{"op":"place","depth":1,"move":true,"ratio":14512}],[{"op":"place","depth":1,"move":true,"ratio":14746}],[{"op":"place","depth":1,"move":true,"ratio":14980}],[{"op":"place","depth":1,"move":true,"ratio":15214}],[{"op":"place","depth":1,"move":true,"ratio":15448}],[{"op":"place","depth":1,"move":true,"ratio":15682}],[{"op":"place","depth":1,"move":true,"ratio":15916}],[{"op":"place","depth":1,"move":true,"ratio":16150}],[{"op":"place","depth":1,"move":true,"ratio":16384}],[{"op":"place","depth":1,"move":true,"ratio":16618}],[{"op":"place","depth":1,"move":true,"ratio":16852}],[{"op":"place","depth":1,"move":true,"ratio":17086}],[{"op":"place","depth":1,"move":true,"ratio":17320}],[{"op":"place","depth":1,"move":true,"ratio":17554}],[{"op":"place","depth":1,"move":true,"ratio":17788}],[{"op":"place","depth":1,"move":true,"ratio":18022}],[{"op":"place","depth":1,"move":true,"ratio":18256}],[{"op":"place","depth":1,"move":true,"ratio":18491}],[{"op":"place","depth":1,"move":true,"ratio":18725}],[{"op":"place","depth":1,"move":true,"ratio":18959}],[{"op":"place","depth":1,"move":true,"ratio":19193}],[{"op":"place","depth":1,"move":true,"ratio":19427}],[{"op":"place","depth":1,"move":true,"ratio":19661}],[{"op":"place","depth":1,"move":true,"ratio":19895}],[{"op":"place","depth":1,"move":true,"ratio":20129}],[{"op":"place","depth":1,"move":true,"ratio":20363}],[{"op":"place","depth":1,"move":true,"ratio":20597}],[{"op":"place","depth":1,"move":true,"ratio":20831}],[{"op":"place","depth":1,"move":true,"ratio":21065}],[{"op":"place","depth":1,"move":true,"ratio":21299}],[{"op":"place","depth":1,"move":true,"ratio":21533}],[{"op":"place","depth":1,"move":true,"ratio":21767}],[{"op":"place","depth":1,"move":true,"ratio":22001}],[{"op":"place","depth":1,"move":true,"ratio":22235}],[{"op":"place","depth":1,"move":true,"ratio":22469}],[{"op":"place","depth":1,"move":true,"ratio":22704}],[{"op":"place","depth":1,"move":true,"ratio":22938}],[{"op":"place","depth":1,"move":true,"ratio":23172}],[{"op":"place","depth":1,"move":true,"ratio":23406}],[{"op":"place","depth":1,"move":true,"ratio":23640}],[{"op":"place","depth":1,"move":true,"ratio":23874}],[{"op":"place","depth":1,"move":true,"ratio":24108}],[{"op":"place","depth":1,"move":true,"ratio":24342}],[{"op":"place","depth":1,"move":true,"ratio":24576}],[{"op":"place","depth":1,"move":true,"ratio":24810}],[{"op":"place","depth":1,"move":true,"ratio":25044}],[{"op":"place","depth":1,"move":true,"ratio":25278}],[{"op":"place","depth":1,"move":true,"ratio":25512}],[{"op":"place","depth":1,"move":true,"ratio":25746}],[{"op":"place","depth":1,"move":true,"ratio":25980}],[{"op":"place","depth":1,"move":true,"ratio":26214}],[{"op":"place","depth":1,"move":true,"ratio":26448}],[{"op":"place","depth":1,"move":true,"ratio":26683}],[{"op":"place","depth":1,"move":true,"ratio":26917}],[{"op":"place","depth":1,"move":true,"ratio":27151}],[{"op":"place","depth":1,"move":true,"ratio":27385}],[{"op":"place","depth":1,"move":true,"ratio":27619}],[{"op":"place","depth":1,"move":true,"ratio":27853}],[{"op":"place","depth":1,"move":true,"ratio":28087}],[{"op":"place","depth":1,"move":true,"ratio":28321}],[{"op":"place","depth":1,"move":true,"ratio":28555}],[{"op":"place","depth":1,"move":true,"ratio":28789}],[{"op":"place","depth":1,"move":true,"ratio":29023}],[{"op":"place","depth":1,"move":true,"ratio":29257}],[{"op":"place","depth":1,"move":true,"ratio":29491}],[{"op":"place","depth":1,"move":true,"ratio":29725}],[{"op":"place","depth":1,"move":true,"ratio":29959}],[{"op":"place","depth":1,"move":true,"ratio":30193}],[{"op":"place","depth":1,"move":true,"ratio":30427}],[{"op":"place","depth":1,"move":true,"ratio":30661}],[{"op":"place","depth":1,"move":true,"ratio":30896}],[{"op":"place","depth":1,"move":true,"ratio":31130}],[{"op":"place","depth":1,"move":true,"ratio":31364}],[{"op":"place","depth":1,"move":true,"ratio":31598}],[{"op":"place","depth":1,"move":true,"ratio":31832}],[{"op":"place","depth":1,"move":true,"ratio":32066}],[{"op":"place","depth":1,"move":true,"ratio":32300}],[{"op":"place","depth":1,"move":true,"ratio":32534}],[{"op":"place","depth":1,"move":true,"ratio":32768}],[{"op":"place","depth":1,"move":true,"ratio":33002}],[{"op":"place","depth":1,"move":true,"ratio":33236}],[{"op":"place","depth":1,"move":true,"ratio":33470}],[{"op":"place","depth":1,"move":true,"ratio":33704}],[{"op":"place","depth":1,"move":true,"ratio":33938}],[{"op":"place","depth":1,"move":true,"ratio":34172}],[{"op":"place","depth":1,"move":true,"ratio":34406}],[{"op":"place","depth":1,"move":true,"ratio":34640}],[{"op":"place","depth":1,"move":true,"ratio":34875}],[{"op":"place","depth":1,"move":true,"ratio":35109}],[{"op":"place","depth":1,"move":true,"ratio":35343}],[{"op":"place","depth":1,"move":true,"ratio":35577}],[{"op":"place","depth":1,"move":true,"ratio":35811}],[{"op":"place","depth":1,"move":true,"ratio":36045}],[{"op":"place","depth":1,"move":true,"ratio":36279}],[{"op":"place","depth":1,"move":true,"ratio":36513}],[{"op":"place","depth":1,"move":true,"ratio":36747}],[{"op":"place","depth":1,"move":true,"ratio":36981}],[{"op":"place","depth":1,"move":true,"ratio":37215}],[{"op":"place","depth":1,"move":true,"ratio":37449}],[{"op":"place","depth":1,"move":true,"ratio":37683}],[{"op":"place","depth":1,"move":true,"ratio":37917}],[{"op":"place","depth":1,"move":true,"ratio":38151}],[{"op":"place","depth":1,"move":true,"ratio":38385}],[{"op":"place","depth":1,"move":true,"ratio":38619}],[{"op":"place","depth":1,"move":true,"ratio":38853}],[{"op":"place","depth":1,"move":true,"ratio":39088}],[{"op":"place","depth":1,"move":true,"ratio":39322}],[{"op":"place","depth":1,"move":true,"ratio":39556}],[{"op":"place","depth":1,"move":true,"ratio":39790}],[{"op":"place","depth":1,"move":true,"ratio":40024}],[{"op":"place","depth":1,"move":true,"ratio":40258}],[{"op":"place","depth":1,"move":true,"ratio":40492}],[{"op":"place","depth":1,"move":true,"ratio":40726}],[{"op":"place","depth":1,"move":true,"ratio":40960}],[{"op":"place","depth":1,"move":true,"ratio":41194}],[{"op":"place","depth":1,"move":true,"ratio":41428}],[{"op":"place","depth":1,"move":true,"ratio":41662}],[{"op":"place","depth":1,"move":true,"ratio":41896}],[{"op":"place","depth":1,"move":true,"ratio":42130}],[{"op":"place","depth":1,"move":true,"ratio":42364}],[{"op":"place","depth":1,"move":true,"ratio":42598}],[{"op":"place","depth":1,"move":true,"ratio":42832}],[{"op":"place","depth":1,"move":true,"ratio":43067}],[{"op":"place","depth":1,"move":true,"ratio":43301}],[{"op":"place","depth":1,"move":true,"ratio":43535}],[{"op":"place","depth":1,"move":true,"ratio":43769}],[{"op":"place","depth":1,"move":true,"ratio":44003}],[{"op":"place","depth":1,"move":true,"ratio":44237}],[{"op":"place","depth":1,"move":true,"ratio":44471}],[{"op":"place","depth":1,"move":true,"ratio":44705}],[{"op":"place","depth":1,"move":true,"ratio":44939}],[{"op":"place","depth":1,"move":true,"ratio":45173}],[{"op":"place","depth":1,"move":true,"ratio":45407}],[{"op":"place","depth":1,"move":true,"ratio":45641}],[{"op":"place","depth":1,"move":true,"ratio":45875}],[{"op":"place","depth":1,"move":true,"ratio":46109}],[{"op":"place","depth":1,"move":true,"ratio":46343}],[{"op":"place","depth":1,"move":true,"ratio":46577}],[{"op":"place","depth":1,"move":true,"ratio":46811}],[{"op":"place","depth":1,"move":true,"ratio":47045}],[{"op":"place","depth":1,"move":true,"ratio":47280}],[{"op":"place","depth":1,"move":true,"ratio":47514}],[{"op":"place","depth":1,"move":true,"ratio":47748}],[{"op":"place","depth":1,"move":true,"ratio":47982}],[{"op":"place","depth":1,"move":true,"ratio":48216}],[{"op":"place","depth":1,"move":true,"ratio":48450}],[{"op":"place","depth":1,"move":true,"ratio":48684}],[{"op":"place","depth":1,"move":true,"ratio":48918}],[{"op":"place","depth":1,"move":true,"ratio":49152}],[{"op":"place","depth":1,"move":true,"ratio":49386}],[{"op":"place","depth":1,"move":true,"ratio":49620}],[{"op":"place","depth":1,"move":true,"ratio":49854}],[{"op":"place","depth":1,"move":true,"ratio":50088}],[{"op":"place","depth":1,"move":true,"ratio":50322}],[{"op":"place","depth":1,"move":true,"ratio":50556}],[{"op":"place","depth":1,"move":true,"ratio":50790}],[{"op":"place","depth":1,"move":true,"ratio":51024}],[{"op":"place","depth":1,"move":true,"ratio":51259}],[{"op":"place","depth":1,"move":true,"ratio":51493}],[{"op":"place","depth":1,"move":true,"ratio":51727}],[{"op":"place","depth":1,"move":true,"ratio":51961}],[{"op":"place","depth":1,"move":true,"ratio":52195}],[{"op":"place","depth":1,"move":true,"ratio":52429}],[{"op":"place","depth":1,"move":true,"ratio":52663}],[{"op":"place","depth":1,"move":true,"ratio":52897}],[{"op":"place","depth":1,"move":true,"ratio":53131}],[{"op":"place","depth":1,"move":true,"ratio":53365}],[{"op":"place","depth":1,"move":true,"ratio":53599}],[{"op":"place","depth":1,"move":true,"ratio":53833}],[{"op":"place","depth":1,"move":true,"ratio":54067}],[{"op":"place","depth":1,"move":true,"ratio":54301}],[{"op":"place","depth":1,"move":true,"ratio":54535}],[{"op":"place","depth":1,"move":true,"ratio":54769}],[{"op":"place","depth":1,"move":true,"ratio":55003}],[{"op":"place","depth":1,"move":true,"ratio":55237}],[{"op":"place","depth":1,"move":true,"ratio":55472}],[{"op":"place","depth":1,"move":true,"ratio":55706}],[{"op":"place","depth":1,"move":true,"ratio":55940}],[{"op":"place","depth":1,"move":true,"ratio":56174}],[{"op":"place","depth":1,"move":true,"ratio":56408}],[{"op":"place","depth":1,"move":true,"ratio":56642}],[{"op":"place","depth":1,"move":true,"ratio":56876}],[{"op":"place","depth":1,"move":true,"ratio":57110}],[{"op":"place","depth":1,"move":true,"ratio":57344}],[{"op":"place","depth":1,"move":true,"ratio":57578}],[{"op":"place","depth":1,"move":true,"ratio":57812}],[{"op":"place","depth":1,"move":true,"ratio":58046}],[{"op":"place","depth":1,"move":true,"ratio":58280}],[{"op":"place","depth":1,"move":true,"ratio":58514}],[{"op":"place","depth":1,"move":true,"ratio":58748}],[{"op":"place","depth":1,"move":true,"ratio":58982}],[{"op":"place","depth":1,"move":true,"ratio":59216}],[{"op":"place","depth":1,"move":true,"ratio":59451}],[{"op":"place","depth":1,"move":true,"ratio":59685}],[{"op":"place","depth":1,"move":true,"ratio":59919}],[{"op":"place","depth":1,"move":true,"ratio":60153}],[{"op":"place","depth":1,"move":true,"ratio":60387}],[{"op":"place","depth":1,"move":true,"ratio":60621}],[{"op":"place","depth":1,"move":true,"ratio":60855}],[{"op":"place","depth":1,"move":true,"ratio":61089}],[{"op":"place","depth":1,"move":true,"ratio":61323}],[{"op":"place","depth":1,"move":true,"ratio":61557}],[{"op":"place","depth":1,"move":true,"ratio":61791}],[{"op":"place","depth":1,"move":true,"ratio":62025}],[{"op":"place","depth":1,"move":true,"ratio":62259}],[{"op":"place","depth":1,"move":true,"ratio":62493}],[{"op":"place","depth":1,"move":true,"ratio":62727}],[{"op":"place","depth":1,"move":true,"ratio":62961}],[{"op":"place","depth":1,"move":true,"ratio":63195}],[{"op":"place","depth":1,"move":true,"ratio":63429}],[{"op":"place","depth":1,"move":true,"ratio":63664}],[{"op":"place","depth":1,"move":true,"ratio":63898}],[{"op":"place","depth":1,"move":true,"ratio":64132}],[{"op":"place","depth":1,"move":true,"ratio":64366}],[{"op":"place","depth":1,"move":true,"ratio":64600}],[{"op":"place","depth":1,"move":true,"ratio":64834}],[{"op":"place","depth":1,"move":true,"ratio":65068}],[{"op":"place","depth":1,"move":true,"ratio":65302}],[{"op":"remove","depth":1},{"op":"place","depth":1,"id":6,"m":[1,0,0,1,0.0,0.0]}],[{"op":"remove","depth":1},{"op":"script","src":"_parent.done = 1;"}]],"8":[[]]},"labels":{},"root":[[{"op":"place","depth":1,"id":7,"m":[1,0,0,1,150.0,150.0],"name":"circle"},{"op":"place","depth":4,"id":8,"m":[1,0,0,1,-6.15,-8.15],"events":{"enterFrame":"if(_parent.done == 0)\n   {\n      if(360 < angle)\n      {\n         angle = Number(angle) - 360;\n      }\n      duplicateMovieClip(_parent.circle,\"circle\" + count,16384 + count);\n      angle += step;\n      _parent[\"circle\" + count]._rotation = angle;\n      count = Number(count) + 1;\n   }","load":"count = 1;\n   angle = 0;\n   step = 137.5;\n   _parent.done = 0;"}}]],"warnings":[]});
+</script>
+</body>
+</html>
