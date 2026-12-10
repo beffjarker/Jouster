@@ -62,23 +62,24 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: Require latest main before live promotion
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: latest
         run: node .github/scripts/require-latest-main.js
 
       - name: Require confirmation
-        if: inputs.confirm != 'promote'
+        if: steps.latest.outputs.latest == 'true' && (inputs.confirm != 'promote')
         run: |
           echo "::error::Confirmation input must be exactly 'promote'"
           exit 1
 
       - name: Configure AWS credentials
+        if: steps.latest.outputs.latest == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::924677642513:role/GitHubActionsPreviewRole
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Read QA build
+        if: steps.latest.outputs.latest == 'true'
         id: qa
         run: |
           if ! INFO=$(aws s3 cp "${SOURCE_URI}/build-info.json" -); then
@@ -97,6 +98,7 @@ jobs:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
 
       - name: Read current staging build
+        if: steps.latest.outputs.latest == 'true'
         id: stg
         run: |
           INFO=$(aws s3 cp "s3://${STAGING_BUCKET}/build-info.json" - 2>/dev/null || echo '{}')
@@ -104,15 +106,16 @@ jobs:
           echo "sha=$(jq -r '.sha // "unknown"' <<<"$INFO")" >> "$GITHUB_OUTPUT"
 
       - name: Planned changes
+        if: steps.latest.outputs.latest == 'true'
         run: aws s3 sync "$SOURCE_URI" "s3://${STAGING_BUCKET}" --delete --dryrun
 
       - name: Publish QA build to staging
-        if: ${{ !inputs.dry_run }}
+        if: steps.latest.outputs.latest == 'true' && (!inputs.dry_run)
         run: aws s3 sync "$SOURCE_URI" "s3://${STAGING_BUCKET}" --delete --copy-props metadata-directive --only-show-errors
 
       - name: Invalidate staging CloudFront cache
         id: cdn
-        if: ${{ !inputs.dry_run }}
+        if: steps.latest.outputs.latest == 'true' && (!inputs.dry_run)
         run: |
           DIST_ID=$(aws cloudfront list-distributions \
             --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${STAGING_DOMAIN}')].Id | [0]" \
@@ -128,7 +131,7 @@ jobs:
           echo "id=$DIST_ID" >> "$GITHUB_OUTPUT"
 
       - name: Verify stg.jouster.org serves the QA build
-        if: ${{ !inputs.dry_run }}
+        if: steps.latest.outputs.latest == 'true' && (!inputs.dry_run)
         run: |
           SERVED=$(curl -fsS "https://${STAGING_DOMAIN}/build-info.json?v=${GITHUB_RUN_ID}" | jq -r '.sha')
           if [ "$SERVED" != "${{ steps.qa.outputs.sha }}" ]; then
@@ -143,6 +146,11 @@ jobs:
           {
             echo "## Frontend promotion: qa.jouster.org → stg.jouster.org"
             echo ""
+            if [ "${{ steps.latest.outputs.latest }}" = "false" ]; then
+              echo "> [!NOTE]"
+              echo "> **Superseded by a newer main commit: nothing was promoted.** The newer run owns this release."
+              echo ""
+            fi
             echo "| | |"
             echo "|---|---|"
             echo "| Mode | ${{ inputs.dry_run && 'dry run' || 'live' }} |"

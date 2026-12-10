@@ -58,8 +58,10 @@ gh pr create --base main
 
 Main-merge build jobs cancel superseded builds/tests and pass their tested artifacts to separate deployment jobs.
 Active deployments and promotions finish under their existing environment locks; pending jobs are replaced by
-newer ready jobs. Each automatic deployment/promotion checks current `main` before starting and fails explicitly
-if superseded, without touching that environment. Manual recovery workflows remain available. Backend nonprod
+newer ready jobs. Each automatic deployment/promotion checks current `main` before starting. A superseded job ends
+green with a "Superseded" notice and its live steps skipped, without touching that environment; downstream
+promotions are skipped too. Real guard errors (unreadable `main`, wrong ref) still fail. Manual recovery workflows
+remain available. Backend nonprod
 runs on every main push so an unrelated newer merge cannot strand a superseded backend change.
 
 1. **QA.** After a merge, `qa-deploy.yml` builds `main`, tests release safeguards, deploys to https://qa.jouster.org and archives the

@@ -74,19 +74,18 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: Require latest main before live promotion
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: latest
         run: node .github/scripts/require-latest-main.js
 
       - name: Configure AWS credentials (OIDC)
-        if: env.PROD_ROLE_ARN != ''
+        if: steps.latest.outputs.latest == 'true' && (env.PROD_ROLE_ARN != '')
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ env.PROD_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Configure AWS credentials (access keys)
-        if: env.PROD_ROLE_ARN == ''
+        if: steps.latest.outputs.latest == 'true' && (env.PROD_ROLE_ARN == '')
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -94,9 +93,11 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Resolve production origin
+        if: steps.latest.outputs.latest == 'true'
         run: bash "$RELEASE" resolve
 
       - name: Show staging build
+        if: steps.latest.outputs.latest == 'true'
         id: staging
         run: |
           INFO=$(aws s3 cp "${SOURCE_URI}/build-info.json" -)
@@ -111,6 +112,7 @@ jobs:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
 
       - name: Planned changes
+        if: steps.latest.outputs.latest == 'true'
         run: |
           bash "$RELEASE" diff "$SOURCE_URI"
           if [ "${{ inputs.dry_run }}" = "true" ]; then
@@ -119,27 +121,27 @@ jobs:
 
       - name: Snapshot current production (BLUE)
         id: snapshot
-        if: ${{ !inputs.dry_run }}
+        if: steps.latest.outputs.latest == 'true' && (!inputs.dry_run)
         run: |
           SHA="${{ steps.staging.outputs.sha }}"
           ID=$(bash "$RELEASE" snapshot "pre-promote-${SHA:0:7}")
           echo "id=${ID}" >> "$GITHUB_OUTPUT"
 
       - name: Publish staging (GREEN) to production
-        if: ${{ !inputs.dry_run }}
+        if: steps.latest.outputs.latest == 'true' && (!inputs.dry_run)
         run: bash "$RELEASE" publish "$SOURCE_URI"
 
       - name: Clear CloudFront cache (invalidate /*)
         id: invalidate
-        if: ${{ !inputs.dry_run }}
+        if: steps.latest.outputs.latest == 'true' && (!inputs.dry_run)
         run: bash "$RELEASE" invalidate
 
       - name: Verify jouster.org serves the staging build
-        if: ${{ !inputs.dry_run }}
+        if: steps.latest.outputs.latest == 'true' && (!inputs.dry_run)
         run: bash "$RELEASE" verify "$SOURCE_URI"
 
       - name: Prune old snapshots
-        if: ${{ !inputs.dry_run }}
+        if: steps.latest.outputs.latest == 'true' && (!inputs.dry_run)
         continue-on-error: true
         run: bash "$RELEASE" prune
 
@@ -149,6 +151,11 @@ jobs:
           {
             echo "## Frontend promotion: stg.jouster.org → jouster.org"
             echo ""
+            if [ "${{ steps.latest.outputs.latest }}" = "false" ]; then
+              echo "> [!NOTE]"
+              echo "> **Superseded by a newer main commit: nothing was promoted.** The newer run owns this release."
+              echo ""
+            fi
             if [ "${{ inputs.dry_run }}" = "true" ]; then
               echo "> [!WARNING]"
               echo "> **Dry run: nothing was deployed.** Re-run with \`dry_run\` unchecked to promote."
