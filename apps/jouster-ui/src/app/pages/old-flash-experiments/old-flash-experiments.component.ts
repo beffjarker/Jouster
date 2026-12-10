@@ -14,6 +14,27 @@ export const OLD_FLASH_BASE = '/old-flash/';
 /** Page file names the converter writes; anything else in the manifest is ignored. */
 const PAGE_FILE = /^[A-Za-z0-9_-]+\.html$/;
 
+/** Id of the style element added to an embedded page to widen its stage. */
+export const FILL_COLUMN_STYLE_ID = 'jstr-fill-column';
+
+/**
+ * Embedded in this page, the stage fills the column instead of showing at its Flash size.
+ * The player sets the canvas's width inline (hence !important) and its aspect-ratio, which
+ * is left alone, so the movie keeps its original shape.
+ */
+const FILL_COLUMN_CSS = `
+  html.embedded .stage-frame { width: 100%; }
+  html.embedded #stage { width: 100% !important; max-width: none !important; height: auto !important; }
+`;
+
+/** The parts of a converted page's player (`window.flash.player`) used to redraw it sharper. */
+interface EmbeddedPlayer {
+  canvas: HTMLCanvasElement;
+  scene: { width: number; height: number };
+  dpr: number;
+  render(): void;
+}
+
 /** Experiments from one source folder, as the list shows them. */
 export interface OldFlashGroup {
   name: string;
@@ -115,14 +136,24 @@ export class OldFlashExperimentsComponent implements OnDestroy {
     });
   }
 
-  /** Grow the iframe to its page's height so the code listing reads as part of this page. */
+  /**
+   * Widen the page's stage to the column and grow the iframe to the page's height, so the
+   * movie and its code listing read as part of this page.
+   */
   public fitFrame(frame: HTMLIFrameElement): void {
     this.frameObserver?.disconnect();
     const doc = frame.contentDocument;
     if (!doc?.documentElement) {
       return;
     }
+    if (!doc.getElementById(FILL_COLUMN_STYLE_ID)) {
+      const style = doc.createElement('style');
+      style.id = FILL_COLUMN_STYLE_ID;
+      style.textContent = FILL_COLUMN_CSS;
+      (doc.head ?? doc.documentElement).appendChild(style);
+    }
     const fit = (): void => {
+      this.sharpen(frame);
       const height = `${doc.documentElement.scrollHeight}px`;
       if (frame.style.height !== height) {
         frame.style.height = height;
@@ -134,6 +165,27 @@ export class OldFlashExperimentsComponent implements OnDestroy {
       this.frameObserver = new ResizeObserver(() => requestAnimationFrame(fit));
       this.frameObserver.observe(doc.body);
     }
+  }
+
+  /**
+   * The player sizes its canvas's pixels for the Flash size; once the stage is stretched to the
+   * column, give it enough pixels for its shown size so it stays sharp instead of blurring.
+   */
+  private sharpen(frame: HTMLIFrameElement): void {
+    const win = frame.contentWindow as (Window & { flash?: { player?: EmbeddedPlayer } }) | null;
+    const player = win?.flash?.player;
+    if (!win || !player?.canvas || !player.scene?.width || !player.scene?.height) {
+      return;
+    }
+    const scale = Math.max(1, player.canvas.clientWidth / player.scene.width);
+    const ratio = (win.devicePixelRatio || 1) * scale;
+    if (Math.abs(ratio - player.dpr) < 0.01) {
+      return;
+    }
+    player.canvas.width = Math.round(player.scene.width * ratio);
+    player.canvas.height = Math.round(player.scene.height * ratio);
+    player.dpr = ratio;
+    player.render();
   }
 
   public ngOnDestroy(): void {

@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ActivatedRoute, convertToParamMap, ParamMap, Router } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import {
+  FILL_COLUMN_STYLE_ID,
   groupExperiments,
   OLD_FLASH_BASE,
   OldFlashExperimentsComponent,
@@ -136,6 +137,59 @@ describe('OldFlashExperimentsComponent', () => {
 
     expect(groups.map((g) => g.name)).toEqual(['sinCosine', OTHER_GROUP]);
     expect(groups[0].experiments.map((e) => e.slug)).toEqual(['circle', 'wave2']);
+  });
+
+  describe('fitFrame', () => {
+    let frame: HTMLIFrameElement;
+
+    beforeEach(() => {
+      respond({});
+      frame = document.createElement('iframe');
+      document.body.appendChild(frame);
+    });
+
+    afterEach(() => frame.remove());
+
+    const embedPlayer = (shownWidth: number) => {
+      const doc = frame.contentDocument as Document;
+      const canvas = doc.createElement('canvas');
+      canvas.width = 360;
+      canvas.height = 240;
+      Object.defineProperty(canvas, 'clientWidth', { configurable: true, value: shownWidth });
+      const player = { canvas, scene: { width: 360, height: 240 }, dpr: 1, render: jest.fn() };
+      // jsdom's devicePixelRatio is 1
+      (frame.contentWindow as Window & { flash?: unknown }).flash = { player };
+      return player;
+    };
+
+    it('stretches the embedded stage to the column, once', () => {
+      spectator.component.fitFrame(frame);
+      spectator.component.fitFrame(frame);
+
+      const styles = frame.contentDocument?.querySelectorAll(`#${FILL_COLUMN_STYLE_ID}`) ?? [];
+      expect(styles).toHaveLength(1);
+      expect(styles[0].textContent).toContain('width: 100% !important');
+    });
+
+    it('gives the stretched canvas enough pixels to stay sharp, keeping its shape', () => {
+      const player = embedPlayer(1080);
+
+      spectator.component.fitFrame(frame);
+
+      expect(player.canvas.width).toBe(1080);
+      expect(player.canvas.height).toBe(720);
+      expect(player.dpr).toBe(3);
+      expect(player.render).toHaveBeenCalled();
+    });
+
+    it('leaves a canvas shown at its Flash size alone', () => {
+      const player = embedPlayer(360);
+
+      spectator.component.fitFrame(frame);
+
+      expect(player.canvas.width).toBe(360);
+      expect(player.render).not.toHaveBeenCalled();
+    });
   });
 
   it('says so when the manifest cannot be loaded', () => {
