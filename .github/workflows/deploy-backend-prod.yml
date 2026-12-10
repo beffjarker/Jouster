@@ -44,6 +44,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Require latest main before deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/require-latest-main.js
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:

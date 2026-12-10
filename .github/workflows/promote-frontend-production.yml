@@ -73,6 +73,11 @@ jobs:
         with:
           sparse-checkout: .github/scripts
 
+      - name: Require latest main before live promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/require-latest-main.js
+
       - name: Configure AWS credentials (OIDC)
         if: env.PROD_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@v4

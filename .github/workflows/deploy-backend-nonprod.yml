@@ -3,12 +3,6 @@ name: Deploy Backend (nonprod) — Lambda Blue/Green
 on:
   push:
     branches: [main]
-    paths:
-      - 'apps/backend/**'
-      - 'terraform/modules/backend-api/**'
-      - 'terraform/envs/nonprod/**'
-      - 'scripts/build-backend-lambda.js'
-      - '.github/workflows/deploy-backend-nonprod.yml'
   workflow_dispatch:
 
 permissions:
@@ -20,13 +14,13 @@ env:
   TF_DIR: terraform/envs/nonprod
 
 jobs:
-  deploy:
-    name: Build + terraform apply (nonprod, AllAtOnce)
+  build:
+    concurrency:
+      group: backend-nonprod-build-${{ github.ref }}
+      cancel-in-progress: true
+    name: Build Lambda package
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment:
-      name: backend-nonprod
-      url: https://api-nonprod.jouster.org/health
 
     steps:
       - name: Checkout
@@ -44,6 +38,47 @@ jobs:
       # Built on Linux so bcrypt native bindings match the Lambda runtime.
       - name: Build Lambda package
         run: npm run build:backend:lambda
+
+      - name: Test deployment concurrency safeguards
+        run: node --test .github/scripts/deploy-concurrency.test.js
+
+      - name: Upload Lambda package
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-nonprod
+          path: dist/backend/backend-lambda.zip
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    concurrency:
+      group: backend-nonprod
+      cancel-in-progress: false
+    name: Terraform apply (nonprod, AllAtOnce)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: backend-nonprod
+      url: https://api-nonprod.jouster.org/health
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+
+      - name: Require latest main before live deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/require-latest-main.js
+
+      - name: Download Lambda package
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-nonprod
+          path: dist/backend
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -83,4 +118,3 @@ jobs:
             || { echo "::error::/health gitSha did not match ${GITHUB_SHA}"; exit 1; }
         env:
           GITHUB_SHA: ${{ github.sha }}
-
