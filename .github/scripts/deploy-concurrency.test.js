@@ -27,7 +27,7 @@ test('release guard accepts current main, rejects obsolete or unreadable main, a
 });
 
 test('main builds cancel superseded work while deployment jobs keep their safety locks', () => {
-  for (const name of ['qa-deploy.yml', 'deploy-backend-nonprod.yml']) {
+  for (const name of ['qa-deploy.yml', 'deploy-backend-nonprod.yml', 'deploy-backend-prod.yml']) {
     const yaml = workflow(name);
     assert.doesNotMatch(yaml, /^concurrency:/m);
     assert.match(yaml, /  build:\r?\n[\s\S]*?cancel-in-progress: true/);
@@ -38,6 +38,15 @@ test('main builds cancel superseded work while deployment jobs keep their safety
     assert.match(yaml, /run: node .github\/scripts\/require-latest-main.js/);
   }
   assert.doesNotMatch(workflow('deploy-backend-nonprod.yml'), /    paths:/);
+  const prodDeploy = workflow('deploy-backend-prod.yml').split(/^  deploy:/m)[1];
+  assert.doesNotMatch(prodDeploy, /npm ci|build-backend-lambda/, 'production deploy job must not rebuild');
+  assert.ok(prodDeploy.indexOf('require-latest-main') < prodDeploy.indexOf('terraform apply'));
+});
+
+test('release guard reads main with git so self-hosted runners do not need the gh CLI', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'require-latest-main.js'), 'utf8');
+  assert.match(src, /'ls-remote', 'origin', 'refs\/heads\/main'/);
+  assert.doesNotMatch(src, /'gh'/);
 });
 
 test('queued promotions and production backend deployments reject superseded main commits', () => {

@@ -8,46 +8,24 @@ permissions:
   id-token: write
   contents: read
 
-concurrency:
-  group: backend-production
-  cancel-in-progress: false
-
 env:
   AWS_REGION: us-west-2
   TF_DIR: terraform/envs/prod
 
 jobs:
-  deploy:
+  # A newer main merge cancels this build; the deploy job below is never cancelled mid-release.
+  build:
     if: github.ref == 'refs/heads/main'
-    name: Build, test and deploy (prod, Canary10Percent5Minutes)
+    name: Build and test Lambda package (prod)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    # The environment is restricted to main; merge approval authorizes deployment.
-    environment:
-      name: backend-prod
-      url: https://api.jouster.org/health
+    timeout-minutes: 20
+    concurrency:
+      group: backend-prod-build-${{ github.ref }}
+      cancel-in-progress: true
 
     steps:
-      - name: Require production deployment configuration
-        env:
-          ROLE: ${{ secrets.AWS_BACKEND_DEPLOY_ROLE_ARN }}
-          CERT: ${{ secrets.PROD_ACM_CERT_ARN }}
-          ZONE: ${{ secrets.JOUSTER_ROUTE53_ZONE_ID }}
-        run: |
-          for key in ROLE CERT ZONE; do
-            if [ -z "${!key}" ]; then
-              echo "::error::Missing backend production deployment configuration: $key (see release process)"
-              exit 1
-            fi
-          done
-
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Require latest main before deployment
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/require-latest-main.js
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -74,6 +52,59 @@ jobs:
           mkdir "$SMOKE/tests"
           cp apps/backend/tests/lambda-smoke.test.js "$SMOKE/tests/"
           (cd "$SMOKE" && node --test tests/lambda-smoke.test.js)
+
+      - name: Upload Lambda package
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-prod-lambda
+          path: dist/backend/backend-lambda.zip
+          retention-days: 7
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    name: Deploy (prod, Canary10Percent5Minutes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: backend-production
+      cancel-in-progress: false
+    # The environment is restricted to main; merge approval authorizes deployment.
+    environment:
+      name: backend-prod
+      url: https://api.jouster.org/health
+
+    steps:
+      - name: Require production deployment configuration
+        env:
+          ROLE: ${{ secrets.AWS_BACKEND_DEPLOY_ROLE_ARN }}
+          CERT: ${{ secrets.PROD_ACM_CERT_ARN }}
+          ZONE: ${{ secrets.JOUSTER_ROUTE53_ZONE_ID }}
+        run: |
+          for key in ROLE CERT ZONE; do
+            if [ -z "${!key}" ]; then
+              echo "::error::Missing backend production deployment configuration: $key (see release process)"
+              exit 1
+            fi
+          done
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+
+      - name: Require latest main before deployment
+        run: node .github/scripts/require-latest-main.js
+
+      - name: Download Lambda package
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-prod-lambda
+          path: dist/backend
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
