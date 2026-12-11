@@ -47,6 +47,7 @@ export const POINTER_CONTROLS: readonly PointerControlEntry[] = [
   { input: 'Click / tap a person or sign', label: 'walk up to it and talk or read' },
   { input: 'Click / tap your hero', label: 'talk to or check what is in front of you' },
   { input: 'Click / tap a menu row', label: 'choose it (hover moves the cursor)' },
+  { input: 'Click / tap outside a menu', label: 'close it or go back, like Esc' },
   { input: 'Click / tap a monster or ally', label: 'choose the target in battle' },
   { input: 'Click / tap a message', label: 'show the rest of the text and go on' },
   { input: 'Hold the button', label: 'speed up battle messages' },

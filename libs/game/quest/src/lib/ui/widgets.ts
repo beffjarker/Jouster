@@ -74,6 +74,8 @@ export function inRect(p: PointerPoint | null, x: number, y: number, w: number, 
 /**
  * Vertical list menu with a wrapping cursor that scrolls when longer than `visible`. Mouse / touch: hovering
  * or dragging over a row moves the cursor, tapping a row picks it, and tapping the `^` / `~` edges scrolls.
+ * Tapping anywhere outside the menu's window acts like X / Esc (a `cancel` result) unless `cancelOnOutsideTap`
+ * is false.
  */
 export class ListMenu {
   public cursor = 0;
@@ -85,7 +87,15 @@ export class ListMenu {
     public items: MenuItem[],
     private readonly audio?: AudioManager,
     public visible = 8,
+    /** When true, a click or tap outside the drawn menu closes it like X / Esc. */
+    public cancelOnOutsideTap = true,
   ) {}
+
+  /** True when a logical point lies outside the menu's window (false before the menu is first drawn). */
+  public isOutside(p: PointerPoint | null): boolean {
+    const a = this.area;
+    return !!p && !!a && !inRect(p, a.x, a.y, a.w, this.height());
+  }
 
   public setItems(items: MenuItem[]): void {
     this.items = items;
@@ -145,7 +155,7 @@ export class ListMenu {
         this.audio?.play('confirm');
         result = { kind: 'select', index: this.cursor };
       }
-    } else if (input.wasPressed('cancel')) {
+    } else if (input.wasPressed('cancel') || (this.cancelOnOutsideTap && this.isOutside(input.tap))) {
       this.audio?.play('cancel');
       result = { kind: 'cancel' };
     }

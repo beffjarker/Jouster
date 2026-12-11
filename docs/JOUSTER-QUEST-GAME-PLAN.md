@@ -1415,6 +1415,9 @@ unchanged and everything below is in addition to them.
 - **Menus:** tapping a row picks it; mouse hover moves the cursor; tapping the top or bottom edge of a scrolled
   list scrolls it. Tapping a message shows the rest of the page, then goes on. In the field menu, tapping the
   main list while a sub-list is open jumps to the tapped entry. Status pages and the world map close on a tap.
+  Tapping anywhere outside a menu's window acts like X / Esc: it closes the menu or steps back one level (a
+  question's choice list picks its last option, as cancel does). The title list, class select and the battle
+  command list opt out (`ListMenu`'s `cancelOnOutsideTap = false`), since they have nothing to close.
 - **Battle:** tap a command; tap a monster sprite or an ally's status row to target it. Tapping skips the intro
   and speeds up messages; holding the button fast-forwards like holding confirm. A tap on the result screen
   continues.
