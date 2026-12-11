@@ -281,9 +281,12 @@ export class BattleScene implements Scene {
       this.looks.set(e.id, monsterVariant(spriteId, this.state.steps * 31 + i * 7919));
     });
     this.layout();
+    // The command list has nothing to close, so clicks elsewhere on the battle screen are left alone.
     this.commandMenu = new ListMenu(
       COMMANDS.map((label) => ({ label, enabled: label !== 'RUN' || !options.boss })),
       ctx.audio,
+      8,
+      false,
     );
     const names = this.battle.enemies.map((e) => e.name);
     this.log = options.boss

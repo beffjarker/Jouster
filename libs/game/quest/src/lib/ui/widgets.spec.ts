@@ -8,11 +8,16 @@ const nullRenderer = (): Renderer => new Proxy({}, { get: () => jest.fn() }) as 
 /** Centre of row `i` (0 = first visible) of a menu drawn at (x, y). */
 const rowY = (y: number, i: number): number => y + 7 + i * LINE_H + 3;
 
-function menuHarness(labels: string[], visible = 8): { menu: ListMenu; driver: InputDriver; results: MenuResult[] } {
+function menuHarness(
+  labels: string[],
+  visible = 8,
+  cancelOnOutsideTap = true,
+): { menu: ListMenu; driver: InputDriver; results: MenuResult[] } {
   const menu = new ListMenu(
     labels.map((label) => ({ label, enabled: label !== 'OFF' })),
     undefined,
     visible,
+    cancelOnOutsideTap,
   );
   const results: MenuResult[] = [];
   const r = nullRenderer();
@@ -50,11 +55,30 @@ describe('ListMenu pointer input', () => {
     expect(results).toEqual([]);
   });
 
-  it('ignores taps outside the menu', () => {
+  it('cancels (like Esc) when tapped outside the menu', () => {
     const { menu, driver, results } = menuHarness(['ONE', 'TWO']);
     driver.tapAt(20, rowY(50, 1));
     expect(menu.cursor).toBe(0);
+    expect(results).toEqual([{ kind: 'cancel' }]);
+  });
+
+  it('cancels when tapped just below the menu window', () => {
+    const { menu, driver, results } = menuHarness(['ONE', 'TWO']);
+    driver.tapAt(150, 50 + menu.height() + 1);
+    expect(results).toEqual([{ kind: 'cancel' }]);
+  });
+
+  it('ignores taps outside the menu when outside taps are turned off', () => {
+    const { menu, driver, results } = menuHarness(['ONE', 'TWO'], 8, false);
+    driver.tapAt(20, rowY(50, 1));
+    expect(menu.cursor).toBe(0);
     expect(results).toEqual([]);
+  });
+
+  it('does not cancel on a tap before it has been drawn', () => {
+    const menu = new ListMenu([{ label: 'ONE' }]);
+    expect(menu.isOutside({ x: 0, y: 0 })).toBe(false);
+    expect(menu.isOutside(null)).toBe(false);
   });
 
   it('moves the cursor when the mouse hovers over a row', () => {
@@ -87,5 +111,23 @@ describe('MessageScene pointer input', () => {
     driver.tapAt(240, 230);
     expect(stack.top).toBeUndefined();
     expect(onClose).toHaveBeenCalledWith(-1);
+  });
+
+  it('picks the last choice (like Esc) when tapped outside the choice menu', () => {
+    const stack = new SceneStack();
+    const onClose = jest.fn();
+    const audio = { play: jest.fn() } as never;
+    stack.push(new MessageScene(stack, audio, ['STAY THE NIGHT?'], { choices: ['YES', 'NO'], onClose }));
+    const r = nullRenderer();
+    const driver = new InputDriver((dt, input) => {
+      stack.update(dt, input);
+      stack.top?.render(r);
+    });
+    // First tap shows the whole text and the choices; the next one, on the message text, cancels.
+    driver.tapAt(40, 230);
+    expect(stack.top?.id).toBe('message');
+    driver.tapAt(40, 230);
+    expect(stack.top).toBeUndefined();
+    expect(onClose).toHaveBeenCalledWith(1);
   });
 });

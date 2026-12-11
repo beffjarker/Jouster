@@ -64,6 +64,9 @@ export class TitleScene implements Scene {
     this.menu = new ListMenu(
       [{ label: 'NEW GAME' }, { label: 'CONTINUE', enabled: this.summaries.some((s) => s !== null) }, { label: 'OPTIONS' }],
       ctx.audio,
+      8,
+      // The title list is the screen itself, not a menu that can be closed.
+      false,
     );
     const latest = latestSlot(ctx.storage);
     if (latest >= 0) {
@@ -268,6 +271,9 @@ export class ClassSelectScene implements Scene {
     this.menu = new ListMenu(
       CLASS_ORDER.map((id) => ({ label: classDef(id).name.toUpperCase() })),
       ctx.audio,
+      8,
+      // A stray click on the class details must not throw the player back to the title screen.
+      false,
     );
   }
 
