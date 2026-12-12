@@ -1,8 +1,14 @@
 name: Deploy Backend (prod) — Lambda Blue/Green Canary
 
+# Called only by "Release: Staging → Production" after its `production` approval, so the backend ships
+# the same commit as the frontend build verified on staging.
 on:
   workflow_call:
-  workflow_dispatch:
+    inputs:
+      ref:
+        description: Full commit SHA to build and deploy (the staged build's sha)
+        required: true
+        type: string
 
 permissions:
   id-token: write
@@ -11,9 +17,10 @@ permissions:
 env:
   AWS_REGION: us-west-2
   TF_DIR: terraform/envs/prod
+  DEPLOY_SHA: ${{ inputs.ref }}
 
 jobs:
-  # A newer main merge cancels this build; the deploy job below is never cancelled mid-release.
+  # A newer release cancels this build; the deploy job below is never cancelled mid-release.
   build:
     if: github.ref == 'refs/heads/main'
     name: Build and test Lambda package (prod)
@@ -26,6 +33,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -70,7 +79,8 @@ jobs:
     concurrency:
       group: backend-production
       cancel-in-progress: false
-    # The environment is restricted to main; merge approval authorizes deployment.
+    # Restricted to main. The calling release's `production` job holds the human approval; this environment has
+    # none because the backend OIDC role trusts only `environment:backend-prod`.
     environment:
       name: backend-prod
       url: https://api.jouster.org/health
@@ -91,6 +101,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -136,7 +148,7 @@ jobs:
           TF_VAR_images_bucket_name: ${{ vars.PROD_IMAGES_BUCKET }}
           TF_VAR_secret_arns: ${{ secrets.PROD_SECRET_ARNS }}
           TF_VAR_deploy_id: ${{ github.run_id }}-${{ github.run_attempt }}
-          TF_VAR_git_sha: ${{ github.sha }}
+          TF_VAR_git_sha: ${{ env.DEPLOY_SHA }}
         run: |
           terraform apply -input=false -auto-approve \
             -var="lambda_zip_path=../../../dist/backend/backend-lambda.zip"
@@ -158,10 +170,9 @@ jobs:
         run: |
           set -euo pipefail
           curl --retry 8 --retry-all-errors --retry-delay 10 -fsS https://api.jouster.org/health > health.json
-          jq -e --arg sha "$GITHUB_SHA" --arg deploy "$DEPLOY_ID" \
+          jq -e --arg sha "$DEPLOY_SHA" --arg deploy "$DEPLOY_ID" \
             '.gitSha == $sha and .deployId == $deploy' health.json
           STATUS=$(curl -sS -o /dev/null -w '%{http_code}' https://api.jouster.org/api/life-map/entries)
           test "$STATUS" = 401 || { echo "::error::Unauthenticated API returned $STATUS, expected 401"; exit 1; }
         env:
-          GITHUB_SHA: ${{ github.sha }}
           DEPLOY_ID: ${{ github.run_id }}-${{ github.run_attempt }}

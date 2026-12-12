@@ -78,7 +78,7 @@ uses the production approval gate.
 ### Deployment Flow:
 1. **Feature Development** → `main` branch → **QA** (qa.jouster.org), built once here
 2. **Release Candidate** → Promote QA → **GREEN** (stg.jouster.org) ← **Staging**
-3. **Production Release** → Promote staging → **BLUE** (jouster.org)
+3. **Production Release** → **Release: Staging → Production** (one approval) → backend canary, then **BLUE** (jouster.org)
 
 ## Configuration Files
 - **Workflows**: `.github/workflows/promote-frontend-staging.yml` (normal), `.github/workflows/staging-deploy.yml` (fallback)
@@ -101,7 +101,7 @@ For automated deployment, ensure these secrets are set in GitHub:
 1. Create a short-lived feature branch from `main`
 2. Create PR to merge into `main` → Deploys to **QA**
 3. When QA testing passes, run **Promote Frontend: QA → Staging** → **GREEN (Staging)**
-4. When staging testing passes, run **Promote Frontend: Staging → Production** → **BLUE (Production)**
+4. When staging testing passes, run **Release: Staging → Production** → **BLUE (Production)**
 
 `https://<env>/build-info.json` records which `main` commit each environment is running.
 
@@ -120,7 +120,7 @@ For automated deployment, ensure these secrets are set in GitHub:
 ## Next Steps
 After staging testing is complete, promote to production:
 1. Test thoroughly on stg.jouster.org (`/build-info.json` shows the deployed commit)
-2. Run the **Promote Frontend: Staging → Production** workflow (`confirm` = `promote`; try `dry_run` first)
+2. Run the **Release: Staging → Production** workflow (`confirm` = `release`; try `dry_run` first) and approve it once
 3. If needed, run **Rollback Frontend Production** to restore the previous release
 
 See [GitHub Actions Structure](../../CICD/GITHUB-ACTIONS-STRUCTURE.md) for details.

@@ -69,9 +69,6 @@ jobs:
     concurrency:
       group: frontend-qa
       cancel-in-progress: false
-    outputs:
-      source_uri: ${{ steps.archive.outputs.uri }}
-      latest: ${{ steps.latest.outputs.latest }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment:
@@ -120,15 +117,33 @@ jobs:
           echo "QA S3 bucket already exists"
         fi
 
-    # Lets "Promote Frontend: QA → Staging" report and verify exactly which commit it is shipping.
+    # Lets the staging/production promotions report and verify exactly which commit they ship.
+    # `archive` names the immutable copy of this build that those promotions copy from.
     - name: Write build-info.json
       if: steps.latest.outputs.latest == 'true'
+      env:
+        RELEASES_BUCKET: ${{ vars.FRONTEND_RELEASES_BUCKET || 'jouster-org-releases' }}
       run: |
         jq -n --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF_NAME" --arg run "$GITHUB_RUN_ID" \
           --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-          '{sha: $sha, ref: $ref, runId: $run, builtAt: $builtAt}' \
+          --arg archive "s3://${RELEASES_BUCKET}/builds/${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+          '{sha: $sha, ref: $ref, runId: $run, builtAt: $builtAt, archive: $archive}' \
           > dist/apps/jouster-ui/browser/build-info.json
         cat dist/apps/jouster-ui/browser/build-info.json
+
+    # Archived before QA goes live, so the build-info.json QA serves always points at an existing archive.
+    - name: Archive this exact build for staging and production
+      if: steps.latest.outputs.latest == 'true'
+      env:
+        RELEASES_BUCKET: ${{ vars.FRONTEND_RELEASES_BUCKET || 'jouster-org-releases' }}
+      run: |
+        URI=$(bash .github/scripts/frontend-release.sh archive dist/apps/jouster-ui/browser \
+          "${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")
+        EXPECTED=$(jq -r '.archive' dist/apps/jouster-ui/browser/build-info.json)
+        if [ "$URI" != "$EXPECTED" ]; then
+          echo "::error::Archived to ${URI}, but build-info.json names ${EXPECTED}"
+          exit 1
+        fi
 
     - name: Deploy to QA S3 bucket
       if: steps.latest.outputs.latest == 'true'
@@ -136,16 +151,6 @@ jobs:
         echo "Deploying to QA environment..."
         aws s3 sync dist/apps/jouster-ui/browser/ s3://qa.jouster.org --delete --region us-west-2
         echo "✅ Deployment to qa.jouster.org complete!"
-
-    - name: Archive this exact build for staging and production
-      if: steps.latest.outputs.latest == 'true'
-      id: archive
-      env:
-        RELEASES_BUCKET: ${{ vars.FRONTEND_RELEASES_BUCKET || 'jouster-org-releases' }}
-      run: |
-        URI=$(bash .github/scripts/frontend-release.sh archive dist/apps/jouster-ui/browser \
-          "${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")
-        echo "uri=$URI" >> "$GITHUB_OUTPUT"
 
     # S3 website endpoints are HTTP-only, so QA is served through CloudFront using the
     # existing *.jouster.org ACM certificate, reading the private bucket via Origin Access Control.
@@ -297,29 +302,4 @@ jobs:
         echo "- S3 website endpoint: redirects to https://qa.jouster.org (bucket is private)"
         echo "- Build: ${{ github.sha }}"
         echo "- Branch: ${{ github.ref_name }}"
-
-  promote-staging:
-    needs: deploy-qa
-    if: github.ref == 'refs/heads/main' && needs.deploy-qa.outputs.latest == 'true'
-    uses: ./.github/workflows/promote-frontend-staging.yml
-    with:
-      confirm: promote
-      source_uri: ${{ needs.deploy-qa.outputs.source_uri }}
-      expected_sha: ${{ github.sha }}
-    secrets: inherit
-
-  promote-production:
-    needs: [deploy-qa, promote-staging, deploy-backend-production]
-    if: github.ref == 'refs/heads/main' && needs.deploy-qa.outputs.latest == 'true'
-    uses: ./.github/workflows/promote-frontend-production.yml
-    with:
-      confirm: promote
-      source_uri: ${{ needs.deploy-qa.outputs.source_uri }}
-      expected_sha: ${{ github.sha }}
-    secrets: inherit
-
-  deploy-backend-production:
-    needs: deploy-qa
-    if: github.ref == 'refs/heads/main' && needs.deploy-qa.outputs.latest == 'true'
-    uses: ./.github/workflows/deploy-backend-prod.yml
-    secrets: inherit
+        echo "Next: run 'Promote Frontend: QA → Staging', then 'Release: Staging → Production'."

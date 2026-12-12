@@ -280,7 +280,9 @@ app.use((err, req, res, next) => {
 Located in `.github/workflows/`:
 
 - **ci.yml** - Run on all PRs (lint, test, build)
-- **qa-deploy.yml** - Build once and deploy to QA on merge to `main`; promote to staging/production with the promote workflows
+- **qa-deploy.yml** - Build once and deploy to QA only on merge to `main` (no approval)
+- **promote-frontend-staging.yml** - Manually promote the QA build to staging (no approval)
+- **release-production.yml** - Manually release the staged commit to production: backend canary, then frontend (one approval)
 - **security.yml** - Dependency scanning, security checks
 
 ### Pre-commit Hooks

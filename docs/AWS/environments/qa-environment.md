@@ -64,7 +64,7 @@ Trunk-based: `main` is the only long-lived branch.
 3. Create PR to merge into `main`
 4. After PR approval and merge, QA deployment automatically triggers
 5. Test changes on qa.jouster.org
-6. When ready, run **Promote Frontend: QA → Staging**, then **Promote Frontend: Staging → Production**
+6. When ready, run **Promote Frontend: QA → Staging**, then **Release: Staging → Production**
 
 ## Monitoring & Logs
 - GitHub Actions logs: Repository → Actions tab

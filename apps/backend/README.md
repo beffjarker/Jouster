@@ -45,15 +45,16 @@ Every `/api/*` route requires an authenticated session **except** this allowlist
 
 Tests: `npm test` (built-in `node:test`; covers the auth gate, CSRF check and session config).
 
-### Automatic production deployment
+### Production deployment
 
-Merges into `main` call `.github/workflows/deploy-backend-prod.yml` from the main QA pipeline.
+`.github/workflows/deploy-backend-prod.yml` runs only inside **Release: Staging → Production**
+(`release-production.yml`), after the single `production` approval, for the commit staging is serving.
 CI tests the exported Express app and Lambda HTTP API adapter, builds the Linux package,
 and publishes an immutable Lambda version with Terraform. Before shifting the `live`
 alias, it checks that version's release markers and unauthenticated API rejection.
 CodeDeploy then runs its alarm-monitored 10%-for-five-minutes canary and automatic rollback.
 The first deployment creates the alias directly because no prior version exists.
-Frontend production promotion waits for this backend deployment.
+Frontend production promotion waits for this backend deployment and is skipped if the canary fails.
 See [the release process](../../docs/Project/RELEASE-PROCESS.md) for production prerequisites.
 
 Instagram credentials are read from environment variables (loaded from Secrets Manager
