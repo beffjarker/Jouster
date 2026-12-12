@@ -47,8 +47,8 @@ git push -u origin main
 
 **Production promotion (optional settings):**
 
-The **Promote Frontend: Staging → Production** and **Rollback Frontend Production** workflows use the
-secrets above unless you configure an OIDC role. Optional settings:
+The **Release: Staging → Production**, **Promote Frontend: Staging → Production** and **Rollback Frontend
+Production** workflows use the secrets above unless you configure an OIDC role. Optional settings:
 
 | Name | Kind | Purpose |
 |------|------|---------|
@@ -57,8 +57,9 @@ secrets above unless you configure an OIDC role. Optional settings:
 | `PROD_CLOUDFRONT_DISTRIBUTION_ID` | Variable | Override the auto-discovered CloudFront distribution |
 | `FRONTEND_RELEASES_BUCKET` | Variable | Snapshot bucket (default `jouster-org-releases`) |
 
-These workflows run in the `production` environment (**Settings** → **Environments**), which requires reviewer
-approval. See [GitHub Actions Structure](../../CICD/GITHUB-ACTIONS-STRUCTURE.md) for the IAM permissions required.
+The release asks the `production` environment (**Settings** → **Environments**) reviewer once; standalone frontend
+promotion and rollback also run in `production`. See [GitHub Actions Structure](../../CICD/GITHUB-ACTIONS-STRUCTURE.md)
+for the IAM permissions required.
 
 **How to get AWS credentials:**
 ```bash
