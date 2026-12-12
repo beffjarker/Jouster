@@ -1,6 +1,7 @@
 import { ClassId, totalXpForLevel } from '@jouster/game/engine';
 import { MAPS, mapHasEncounters } from '../data/maps';
-import { applyFieldRegen, createMember, grantXp, memberStats } from './party';
+import { ENCOUNTER_RATE_SCALE, ENCOUNTER_TABLES, MONSTERS, RANDOM_ENCOUNTER_SCALE } from '../data/monsters';
+import { applyFieldRegen, createMember, grantXp, memberStats, monstersToCombatants } from './party';
 
 function walk(classId: ClassId, steps: number, encounterMap: boolean): { hp: number; mp: number } {
   const m = createMember('h', 'Hero', classId, 5);
@@ -53,6 +54,32 @@ describe('field regen (plan 15.9 / 15.10)', () => {
     expect(mapHasEncounters(MAPS.get('brookhollow') ?? fail())).toBe(false);
     expect(mapHasEncounters(MAPS.get('overworld') ?? fail())).toBe(true);
     expect(mapHasEncounters(MAPS.get('goblinCave') ?? fail())).toBe(true);
+  });
+});
+
+describe('random encounters', () => {
+  it('come about a third as often as the listed table rates', () => {
+    expect(ENCOUNTER_RATE_SCALE).toBeCloseTo(1 / 3);
+    // Greenwood is listed at 1/18 per step.
+    expect(ENCOUNTER_TABLES.get('greenwood')?.rate).toBeCloseTo(1 / 54);
+  });
+
+  it('makes random-encounter monsters a little tougher, leaving DEF and AGI alone', () => {
+    const wolf = MONSTERS.get('wolf');
+    if (!wolf) {
+      throw new Error('missing wolf');
+    }
+    const [plain] = monstersToCombatants([wolf]);
+    const [tough] = monstersToCombatants([wolf], 1, RANDOM_ENCOUNTER_SCALE);
+    expect(plain.hp).toBe(wolf.stats.hp);
+    expect(plain.atk).toBe(wolf.stats.atk);
+    expect(tough.hp).toBe(Math.round(wolf.stats.hp * RANDOM_ENCOUNTER_SCALE.hp));
+    expect(tough.maxHp).toBe(tough.hp);
+    expect(tough.atk).toBe(Math.round(wolf.stats.atk * RANDOM_ENCOUNTER_SCALE.power));
+    expect(tough.hp).toBeGreaterThan(plain.hp);
+    expect(tough.atk).toBeGreaterThan(plain.atk);
+    expect(tough.def).toBe(plain.def);
+    expect(tough.agi).toBe(plain.agi);
   });
 });
 

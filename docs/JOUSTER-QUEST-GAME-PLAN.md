@@ -75,7 +75,7 @@ apps/
 | **Movement** | 4-direction, grid-locked, smooth movement between tiles, walk cycle (8 LPC frames, 2 classic; §23) |
 | **Camera** | Follows the player and clamps to map bounds |
 | **Dialogue** | Typewriter text box, portraits (optional), yes/no prompts, sets and reads story flags |
-| **Encounters** | Step counter in danger tiles; per-region rate (default ~1/16 per step); towns are safe. Each area has a level (Greenwood 2, Forest 4, Hills 5, Cave 6, Den 6); when the highest party level is more than 3 above it, the rate drops to ¼ and halves for each further level (floor 1/32 of the base) |
+| **Encounters** | Step counter in danger tiles; per-region rate (listed at ~1/12-1/18 per step, then multiplied by `ENCOUNTER_RATE_SCALE` = ⅓, so about 1/36-1/54); towns are safe. Random-encounter monsters get `RANDOM_ENCOUNTER_SCALE` (+15% HP, +10% ATK/MAG) to make up for meeting them less often; boss, mini-boss and warden fights (and their escorts) are unscaled. Each area has a level (Greenwood 2, Forest 4, Hills 5, Cave 6, Den 6); when the highest party level is more than 3 above it, the rate drops to ¼ and halves for each further level (floor 1/32 of the base) |
 | **Battle** | Turn-based combat (section 5) |
 | **Inventory/Equipment** | Weapon, armor, shield and accessory slots with an EQUIP menu (15.4); consumables; key items; gold |
 | **Progression** | XP curve, level-ups, per-class stat growth, spells learned by level |

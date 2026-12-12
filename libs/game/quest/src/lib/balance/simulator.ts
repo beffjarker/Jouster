@@ -10,7 +10,7 @@ import {
 } from '@jouster/game/engine';
 import { ABILITIES } from '../data/abilities';
 import { ITEMS } from '../data/equipment';
-import { MONSTERS } from '../data/monsters';
+import { MONSTERS, RANDOM_ENCOUNTER_SCALE } from '../data/monsters';
 import { PartyMember, memberToCombatant, monstersToCombatants } from '../state/party';
 
 /** Rough expected damage of an attack/ability against a target (no randomness). */
@@ -136,6 +136,8 @@ export interface FightResult {
 export interface FightOptions {
   bossHpScale?: number;
   maxRounds?: number;
+  /** A random encounter: monsters get {@link RANDOM_ENCOUNTER_SCALE}, as in the game. */
+  random?: boolean;
 }
 
 /** Runs one auto-played fight. Members' HP/MP are taken as-is (not mutated). */
@@ -154,7 +156,7 @@ export function simulateFight(
     }
     return d;
   });
-  const enemies = monstersToCombatants(defs, opts.bossHpScale ?? 1);
+  const enemies = monstersToCombatants(defs, opts.bossHpScale ?? 1, opts.random ? RANDOM_ENCOUNTER_SCALE : undefined);
   const inv = { ...inventory };
   const battle = new Battle(party, enemies, { abilities: ABILITIES, items: ITEMS, inventory: inv, rng, canRun: false });
   const maxRounds = opts.maxRounds ?? 60;

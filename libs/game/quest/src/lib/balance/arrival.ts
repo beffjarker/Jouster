@@ -15,8 +15,8 @@ import { FightResult, FightOptions, simulateFight } from './simulator';
  * fights expected on the way and play them out before the boss fight.
  */
 
-/** Field steps between two random fights (4 grace steps + ~1/12 per step after), spent regenerating. */
-export const STEPS_BETWEEN_FIGHTS = 16;
+/** Field steps between two random fights (4 grace steps + ~1/36 per step after), spent regenerating. */
+export const STEPS_BETWEEN_FIGHTS = 40;
 
 export interface SightRoute {
   /** Tiles walked from the start until the boss is in sight. */
@@ -203,7 +203,7 @@ export function walkIn(party: PartyMember[], trek: readonly EncounterTable[], ki
   let steps = 0;
   topUp();
   for (const table of trek) {
-    const r = simulateFight(members, pickEncounter(table, rng, max), inventory, rng);
+    const r = simulateFight(members, pickEncounter(table, rng, max), inventory, rng, { random: true });
     if (r.outcome !== 'victory') {
       return { party: members, inventory, lost: r };
     }

@@ -613,6 +613,18 @@ export const BOSS_HP_SCALE: readonly number[] = [0.75, 1.7, 2.4];
 /** Max enemies per random encounter while the hero is alone. */
 export const SOLO_MAX_ENEMIES = 2;
 
+/**
+ * Multiplier on every table's per-step encounter rate: random fights come about a third as often, so exploring is
+ * interrupted less. The rates listed in the tables below are the pre-scaling values.
+ */
+export const ENCOUNTER_RATE_SCALE = 1 / 3;
+
+/**
+ * Random-encounter monsters are a little tougher to make up for meeting them less often: more HP and a harder hit
+ * (ATK and MAG). Only applied to random fights; boss, mini-boss and warden fights (and their escorts) are unchanged.
+ */
+export const RANDOM_ENCOUNTER_SCALE = { hp: 1.15, power: 1.1 } as const;
+
 const TABLE_LIST: EncounterTable[] = [
   {
     id: 'greenwood',
@@ -836,4 +848,6 @@ const TABLE_LIST: EncounterTable[] = [
   },
 ];
 
-export const ENCOUNTER_TABLES: ReadonlyMap<string, EncounterTable> = new Map(TABLE_LIST.map((t) => [t.id, t]));
+export const ENCOUNTER_TABLES: ReadonlyMap<string, EncounterTable> = new Map(
+  TABLE_LIST.map((t) => [t.id, { ...t, rate: t.rate * ENCOUNTER_RATE_SCALE }]),
+);
