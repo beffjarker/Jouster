@@ -383,6 +383,38 @@ h2, h3 {
     color: #7f8c8d;
     font-size: 0.8rem;
   }
+
+  &[data-expandable='true'] {
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid #667eea;
+      outline-offset: 2px;
+    }
+  }
+
+  .map-popup-full {
+    max-height: 240px;
+    overflow-y: auto;
+    margin-bottom: 8px;
+
+    p {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .map-popup-tags {
+    color: #667eea;
+    font-size: 0.8rem;
+  }
+
+  .map-popup-hint {
+    display: block;
+    margin-bottom: 6px;
+    color: #667eea;
+    font-size: 0.75rem;
+  }
 }
 
 // Responsive Design

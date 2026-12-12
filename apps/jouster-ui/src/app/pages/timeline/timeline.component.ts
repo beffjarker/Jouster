@@ -10,7 +10,7 @@ import { AuthService } from '../../services/auth.service';
 import { TimelineSliderComponent } from '../../components/timeline-slider/timeline-slider.component';
 import { PageTitleComponent } from '../../components/page-title/page-title.component';
 import { SearchableSelectComponent } from '@jouster/shared/ui';
-import { buildEntryPopupHtml, buildFallbackPopupHtml } from './map-popup';
+import { attachPopupExpand, buildEntryPopupHtml, buildFallbackPopupHtml } from './map-popup';
 import { parseCalendarDate, toDateInputValue } from './calendar-date';
 
 const FOCUSABLE_SELECTOR =
@@ -179,6 +179,10 @@ export class TimelineComponent implements OnInit, AfterViewInit, OnDestroy {
       // Allow picking a location by clicking the map while editing an entry.
       this.map.on('click', (e: L.LeafletMouseEvent) => this.onMapClick(e));
 
+      // Entry popup cards expand on click/Enter to show the full details.
+      this.map.on('popupopen', (e: L.PopupEvent) =>
+        attachPopupExpand(e.popup.getElement(), () => e.popup.update()));
+
       // Force size recalculation after DOM settles
       setTimeout(() => {
         if (this.map) {
@@ -296,7 +300,7 @@ export class TimelineComponent implements OnInit, AfterViewInit, OnDestroy {
       const icon = this.createCategoryIcon(entry.category);
       const marker = L.marker(latLng, { icon }).addTo(this.map);
 
-      marker.bindPopup(buildEntryPopupHtml(entry));
+      marker.bindPopup(buildEntryPopupHtml(entry), { maxWidth: 360 });
 
       // Store marker by entry ID for direct lookup
       this.markerMap.set(entry.id, marker);
