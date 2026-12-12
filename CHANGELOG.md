@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Cleaned up `README.md`: removed outdated facts (legacy S3 URL, Node 18, old `src/` layout, nonexistent scripts and
+  unverified performance claims) and described the current Nx monorepo, site pages, scripts and deployment flow.
+
 ## [0.6.0] - 2026-06-02
 
 ### 🎯 Life Map Filters, Angular 21 Upgrade & Infrastructure Improvements
