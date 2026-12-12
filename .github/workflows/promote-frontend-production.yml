@@ -20,6 +20,10 @@ on:
       dry_run:
         type: boolean
         default: false
+      # Set only by "Release: Staging → Production", whose own `production` job already holds the approval.
+      environment:
+        type: string
+        default: production
   workflow_dispatch:
     inputs:
       confirm:
@@ -55,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
-      name: production
+      name: ${{ inputs.environment || 'production' }}
       url: https://jouster.org
     env:
       PROD_ROLE_ARN: ${{ secrets.AWS_PROD_FRONTEND_ROLE_ARN }}

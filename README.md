@@ -98,25 +98,27 @@ is promoted through a blue/green flow (see [Release Process](docs/Project/RELEAS
 
 | Environment | URL | How it deploys |
 | ----------- | --- | -------------- |
-| QA | http://qa.jouster.org | Automatically on push to `main` |
-| GREEN (staging) | https://stg.jouster.org | Automatically after QA passes |
-| BLUE (production) | https://jouster.org | Automatically after staging passes; snapshots production first |
+| QA | http://qa.jouster.org | Automatically on push to `main` (no approval) |
+| GREEN (staging) | https://stg.jouster.org | **Promote Frontend: QA → Staging** (manual, no approval) |
+| BLUE (production) | https://jouster.org | **Release: Staging → Production** (manual, one approval) |
 
-Each run archives its own immutable build, so concurrent or manual QA updates cannot change the artifact being
-released. Environment protection rules still apply: a required reviewer pauses automatic promotion until approved.
-The same pipeline deploys the production backend (an AWS Lambda behind `https://api.jouster.org/api`), which must
-succeed before the front end is promoted to production. See
+Each QA run archives its own immutable build. Staging and production copy that archive, so a newer merge only
+changes QA. The production release deploys the staged commit to the backend first (an AWS Lambda canary behind
+`https://api.jouster.org/api`), then promotes the front end after snapshotting production. See
 [backend bootstrap](scripts/backend-bootstrap/README.md) for its AWS/OIDC, certificate, DNS and state
 prerequisites.
 
-Manual promotion, dry runs and rollback are available with the [GitHub CLI](https://cli.github.com/):
+Promotion, dry runs and rollback are available with the [GitHub CLI](https://cli.github.com/):
 
 ```bash
-# Preview the production change without modifying anything
-gh workflow run promote-frontend-production.yml -f confirm=promote -f dry_run=true
+# Promote the QA build to staging
+gh workflow run promote-frontend-staging.yml -f confirm=promote
 
-# Promote staging to production
-gh workflow run promote-frontend-production.yml -f confirm=promote
+# Preview the production release without requesting approval or deploying
+gh workflow run release-production.yml -f confirm=release -f dry_run=true
+
+# Release staging to production (backend, then frontend; approve once in the Actions tab)
+gh workflow run release-production.yml -f confirm=release
 
 # Roll back to the latest snapshot (or add -f snapshot=<id>)
 gh workflow run rollback-frontend-production.yml -f confirm=rollback

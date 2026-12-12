@@ -1,0 +1,158 @@
+name: 'Release: Staging → Production'
+run-name: "Release stg → prod${{ inputs.dry_run && ' (plan only)' || '' }}"
+
+# Ships the build verified on stg.jouster.org to production with one approval:
+#   plan (pin the staged sha) → approve (`production` reviewers) → backend canary → frontend blue/green.
+# Backend goes first because the frontend depends on its API. Both ship the same commit, so jouster.org and
+# api.jouster.org stay in sync. QA deploys on merge and staging is promoted separately; neither needs approval.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "release" to ship the staged build to production'
+        required: true
+        type: string
+      dry_run:
+        description: 'Plan only (show what would ship, request no approval, deploy nothing)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-west-2
+  STAGING_BUCKET: stg.jouster.org
+
+jobs:
+  plan:
+    name: Pin the staged build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.staged.outputs.sha }}
+      source_uri: ${{ steps.staged.outputs.source }}
+    env:
+      PROD_ROLE_ARN: ${{ secrets.AWS_PROD_FRONTEND_ROLE_ARN }}
+    steps:
+      - name: Require confirmation from main
+        if: inputs.confirm != 'release' || github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run from main with the confirmation input set to exactly 'release'"
+          exit 1
+
+      - name: Configure AWS credentials (OIDC)
+        if: env.PROD_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.PROD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure AWS credentials (access keys)
+        if: env.PROD_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Read the staged build
+        id: staged
+        run: |
+          INFO=$(aws s3 cp "s3://${STAGING_BUCKET}/build-info.json" -)
+          echo "$INFO"
+          SHA=$(jq -er '.sha | select(test("^[0-9a-f]{40}$"))' <<<"$INFO") || {
+            echo "::error::Staging build-info.json has no full commit sha"
+            exit 1
+          }
+          SOURCE=$(jq -r '.archive // empty' <<<"$INFO")
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "source=${SOURCE:-s3://${STAGING_BUCKET}}" >> "$GITHUB_OUTPUT"
+
+      - name: Compare with production
+        id: prod
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.staged.outputs.sha }}
+        run: |
+          FRONTEND=$(curl -fsS "https://jouster.org/build-info.json?v=${GITHUB_RUN_ID}" | jq -r '.sha // empty' || true)
+          BACKEND=$(curl -fsS https://api.jouster.org/health | jq -r '.gitSha // empty' || true)
+          echo "frontend=${FRONTEND:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "backend=${BACKEND:-unknown}" >> "$GITHUB_OUTPUT"
+          ON_MAIN=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${SHA}...main" --jq .status || echo unknown)
+          if [ "$ON_MAIN" != "ahead" ] && [ "$ON_MAIN" != "identical" ]; then
+            echo "::warning::Staged commit ${SHA} is not on main (hotfix build?). Merge it to main after releasing."
+          fi
+          if [ -n "$FRONTEND" ]; then
+            AGE=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${FRONTEND}...${SHA}" --jq .status || echo unknown)
+            if [ "$AGE" = "behind" ]; then
+              echo "::error::Staging (${SHA}) is older than production (${FRONTEND}). Use the rollback workflow instead."
+              exit 1
+            fi
+          fi
+
+      - name: Summary
+        if: always()
+        env:
+          SHA: ${{ steps.staged.outputs.sha }}
+          FRONTEND: ${{ steps.prod.outputs.frontend }}
+          BACKEND: ${{ steps.prod.outputs.backend }}
+        run: |
+          {
+            echo "## Release plan: stg.jouster.org → production"
+            echo ""
+            if [ "${{ inputs.dry_run }}" = "true" ]; then
+              echo "> [!WARNING]"
+              echo "> **Plan only: nothing was deployed.** Re-run with \`dry_run\` unchecked to release."
+              echo ""
+            fi
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Staged commit (ships to both) | \`${SHA:-?}\` |"
+            echo "| Source | \`${{ steps.staged.outputs.source }}\` |"
+            echo "| Production frontend now | \`${FRONTEND:-?}\` |"
+            echo "| Production backend now | \`${BACKEND:-?}\` |"
+            if [ -n "$SHA" ] && [ -n "$FRONTEND" ] && [ "$FRONTEND" != unknown ]; then
+              echo "| Changes | ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${FRONTEND}...${SHA} |"
+            fi
+            echo ""
+            echo "This commit is pinned: promoting a newer build to staging during approval does not change this release."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  approve:
+    name: Approve production release
+    needs: plan
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production
+      url: https://jouster.org
+    steps:
+      - name: Approved
+        run: echo "Releasing ${{ needs.plan.outputs.sha }} to api.jouster.org and jouster.org"
+
+  backend:
+    needs: [plan, approve]
+    uses: ./.github/workflows/deploy-backend-prod.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+    secrets: inherit
+
+  frontend:
+    needs: [plan, backend]
+    uses: ./.github/workflows/promote-frontend-production.yml
+    with:
+      confirm: promote
+      source_uri: ${{ needs.plan.outputs.source_uri }}
+      expected_sha: ${{ needs.plan.outputs.sha }}
+      # The `approve` job above holds the single human approval for this release.
+      environment: production-frontend
+    secrets: inherit

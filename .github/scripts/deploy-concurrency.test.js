@@ -69,11 +69,45 @@ test('superseded deployments and promotions end green with every live step skipp
       assert.match(condition, /^steps\.latest\.outputs\.latest == 'true'( && \(.*\))?$/, `${name}: ${step}`);
     }
   }
+});
+
+test('merges deploy QA only; staging and production are separate promotions', () => {
   const qa = workflow('qa-deploy.yml');
-  assert.match(qa, /latest: \$\{\{ steps.latest.outputs.latest \}\}/);
-  for (const job of ['promote-staging', 'promote-production', 'deploy-backend-production']) {
-    assert.match(qa, new RegExp(`  ${job}:\\n[\\s\\S]*?if: .*needs.deploy-qa.outputs.latest == 'true'`), job);
-  }
+  assert.doesNotMatch(qa, /uses: \.\/\.github\/workflows\//, 'QA must not chain into other deployments');
+  assert.doesNotMatch(qa, /name: (staging|production|backend-prod)\b/);
+  assert.match(qa, /environment:\r?\n\s+name: qa\r?\n/);
+  assert.ok(qa.indexOf('Archive this exact build') < qa.indexOf('Deploy to QA S3 bucket'),
+    'QA must archive before serving a build-info.json that names the archive');
+  assert.match(qa, /archive: \$archive/);
+
+  const staging = workflow('promote-frontend-staging.yml');
+  assert.doesNotMatch(staging, /workflow_call:/);
+  assert.match(staging, /workflow_dispatch:/);
+  assert.match(staging, /\.archive \/\/ empty/);
+});
+
+test('production releases need one approval and ship the same commit to backend then frontend', () => {
+  const release = workflow('release-production.yml');
+  assert.match(release, /^  workflow_dispatch:/m);
+  assert.doesNotMatch(release, /^  (push|workflow_call|schedule):/m);
+  assert.equal(release.match(/name: production\r?\n/g)?.length, 1, 'exactly one approval gate');
+  assert.match(release, /  approve:\r?\n[\s\S]*?environment:\r?\n\s+name: production\r?\n/);
+  assert.match(release, /  backend:\r?\n\s+needs: \[plan, approve\]\r?\n\s+uses: \.\/\.github\/workflows\/deploy-backend-prod\.yml/);
+  assert.match(release, /  frontend:\r?\n\s+needs: \[plan, backend\]\r?\n\s+uses: \.\/\.github\/workflows\/promote-frontend-production\.yml/);
+  assert.match(release, /ref: \$\{\{ needs\.plan\.outputs\.sha \}\}/);
+  assert.match(release, /expected_sha: \$\{\{ needs\.plan\.outputs\.sha \}\}/);
+  assert.match(release, /environment: production-frontend/);
+
+  const backend = workflow('deploy-backend-prod.yml');
+  assert.doesNotMatch(backend, /workflow_dispatch:/, 'production backend deploys only through the approved release');
+  assert.match(backend, /ref:\r?\n[\s\S]*?required: true/);
+  assert.doesNotMatch(backend, /github\.sha/, 'backend must build, tag and verify the released commit');
+  assert.equal(backend.match(/ref: \$\{\{ env\.DEPLOY_SHA \}\}/g)?.length, 2, 'both jobs check out the released commit');
+
+  const frontend = workflow('promote-frontend-production.yml');
+  assert.match(frontend, /name: \$\{\{ inputs\.environment \|\| 'production' \}\}/);
+  assert.match(frontend, /environment:\r?\n\s+type: string\r?\n\s+default: production/);
+  assert.match(workflow('rollback-frontend-production.yml'), /name: production/);
 });
 
 test('main builds cancel superseded work while deployment jobs keep their safety locks', () => {

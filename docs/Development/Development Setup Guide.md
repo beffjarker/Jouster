@@ -60,20 +60,20 @@
 
 Deployments are not run locally. Merging triggers them, and releases are promoted with GitHub Actions:
 
-- Push or merge to `main`: deploys to **QA** (http://qa.jouster.org)
-- **Promote Frontend: QA → Staging**: copies the QA build to **GREEN / staging** (https://stg.jouster.org). The deployed commit is in `/build-info.json`.
-- **Promote Frontend: Staging → Production**: copies staging to **BLUE / production** (https://jouster.org). This is manual and needs approval.
+- Push or merge to `main`: deploys to **QA** (http://qa.jouster.org) automatically, with no approval
+- **Promote Frontend: QA → Staging**: copies the QA build to **GREEN / staging** (https://stg.jouster.org). Manual, no approval. The deployed commit is in `/build-info.json`.
+- **Release: Staging → Production**: ships the staged commit to the production backend, then copies the staged frontend to **BLUE / production** (https://jouster.org). Manual, with one approval.
 - **Rollback Frontend Production**: restores a previous production snapshot
 
 Optional local tooling for triggering and monitoring workflows:
 
 1. Install the [GitHub CLI](https://cli.github.com/) and run `gh auth login`
-2. Promote with a dry run first:
-   `gh workflow run promote-frontend-production.yml -f confirm=promote -f dry_run=true`
-3. Then promote: `gh workflow run promote-frontend-production.yml -f confirm=promote`
-4. Roll back if needed: `gh workflow run rollback-frontend-production.yml -f confirm=rollback`
+2. Promote QA to staging: `gh workflow run promote-frontend-staging.yml -f confirm=promote`
+3. Preview the production release: `gh workflow run release-production.yml -f confirm=release -f dry_run=true`
+4. Then release: `gh workflow run release-production.yml -f confirm=release`
+5. Roll back if needed: `gh workflow run rollback-frontend-production.yml -f confirm=rollback`
    (add `-f snapshot=<id>` to choose a specific snapshot)
-5. Follow progress with `gh run watch`, then approve the `production` deployment in the Actions tab
+6. Follow progress with `gh run watch`, then approve the `production` deployment in the Actions tab
 
 Full details: [GitHub Actions Structure](../CICD/GITHUB-ACTIONS-STRUCTURE.md)
 
