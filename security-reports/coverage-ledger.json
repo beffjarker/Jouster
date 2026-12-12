@@ -1,0 +1,118 @@
+{
+  "phase": "reconnaissance",
+  "status": "complete",
+  "timestamp": "2026-12-12T00:05:00Z",
+  "metrics": {
+    "total_files": 1278,
+    "source_files_typescript": 268,
+    "style_files_html_css_scss": 141,
+    "excluded_paths": [
+      "dev-tools/",
+      "dev-journal/",
+      "node_modules/",
+      "dist/",
+      "tmp/",
+      ".git/"
+    ]
+  },
+  "file_categories": {
+    "typescript": 268,
+    "json_config": 45,
+    "markdown_docs": 38,
+    "html": 28,
+    "scss": 45,
+    "sh_scripts": 24,
+    "python_scripts": 12,
+    "javascript": 89
+  },
+  "coverage_summary": {
+    "source_directory": "/home/beff/work/si/security-audit-jouster",
+    "indexed_directories": [
+      "apps/",
+      "docs/",
+      "libs/",
+      "scripts/",
+      "infrastructure/",
+      ".vscode/"
+    ]
+  },
+  "dependency_analysis_summary": {
+    "wave": 2,
+    "status": "complete",
+    "timestamp": "2026-12-12T00:00:00Z",
+    "scope": {
+      "repoPath": "/home/beff/work/si/security-audit-jouster",
+      "profile": "quick",
+      "npmAuditJson": "/tmp/audit.json"
+    },
+    "vulnerabilityMetrics": {
+      "totalVulnerabilities": 109,
+      "severityBreakdown": {
+        "critical": 4,
+        "high": 39,
+        "moderate": 60,
+        "low": 6
+      },
+      "categorization": {
+        "direct": 22,
+        "transitive": 87
+      }
+    },
+    "affectedPackagesBySeverity": {
+      "critical": [
+        "@angular-devkit/build-angular",
+        "@babel/helper-string-parser",
+        "@babel/parser",
+        "@babel/types"
+      ],
+      "high": [
+        "@angular-devkit/build-angular",
+        "@babel/code-frame",
+        "@babel/core",
+        "@babel/generator",
+        "@babel/helpers",
+        "@babel/template",
+        "@babel/traverse",
+        "@babel/types",
+        "@eslint/eslintrc",
+        "@isaacs/tar",
+        "ajv",
+        "axios",
+        "browserslist",
+        "cross-spawn",
+        "css-select",
+        "entities",
+        "glob-parent",
+        "lru-cache",
+        "@module-federation/*",
+        "@nx/angular",
+        "@types/body-parser",
+        "@types/connect",
+        "@types/node"
+      ],
+      "moderate": [
+        "@angular-devkit/architect",
+        "@angular-devkit/build-webpack",
+        "@angular-devkit/core",
+        "@angular-eslint/builder",
+        "@angular-eslint/schematics",
+        "@modelcontextprotocol/sdk",
+        "@ngneat/spectator",
+        "@nx/cypress",
+        "@types/jasmine"
+      ],
+      "low": [
+        "@angular/compiler-cli",
+        "@babel/core",
+        "@ngtools/webpack",
+        "@typescript-eslint/type-utils"
+      ]
+    },
+    "recommendations": {
+      "critical": "Immediate action required - these vulnerabilities have the highest potential for exploitation",
+      "high": "High priority - should be addressed in the next sprint or release cycle",
+      "moderate": "Monitor and plan for updates during routine dependency maintenance",
+      "low": "Low priority - can be addressed as part of normal dependency rotation"
+    }
+  }
+}
