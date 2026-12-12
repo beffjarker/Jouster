@@ -11,6 +11,13 @@ Content and scenes for **Jouster Quest**, a top-down retro RPG hosted at `/joust
   the host mirrors the top scene id and its sub-view (e.g. a shop's `sell` list) onto the canvas as `data-scene` /
   `data-view` for e2e tests
 
+## Random encounters
+
+- Each encounter table lists a per-step rate; `ENCOUNTER_RATE_SCALE` (⅓) in `data/monsters.ts` scales them all, so
+  random fights come about a third as often as the listed rates.
+- To make up for that, random-encounter monsters get `RANDOM_ENCOUNTER_SCALE` (+15% HP, +10% ATK and MAG). Boss,
+  mini-boss and warden fights, including the monsters escorting them, are not scaled.
+
 ## Gear and loot
 
 - Shop gear is **common** and goes into a 40-slot gear bag; equip it from the EQUIP menu, which shows the worn item's

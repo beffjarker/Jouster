@@ -6,6 +6,7 @@ import { BattleEnd, BattleScene } from './battle-scene';
 import { GameContext } from './context';
 import { applyRestore, canRestore } from './menu-scenes';
 import { createMember, memberStats } from '../state/party';
+import { MONSTERS, RANDOM_ENCOUNTER_SCALE } from '../data/monsters';
 
 interface BattleInternals {
   phase: string;
@@ -44,6 +45,44 @@ function setup(
   const driver = new InputDriver((dt, input) => ctx.stack.update(dt, input));
   return { scene, internals: scene as unknown as BattleInternals, driver, onEnd };
 }
+
+describe('BattleScene enemy toughness', () => {
+  const enemiesOf = (monsterIds: string[], boss: boolean): Battle['enemies'] => {
+    const ctx: GameContext = {
+      stack: new SceneStack(),
+      audio: {
+        play: jest.fn(),
+        toggleMute: jest.fn(),
+        muted: false,
+        dispose: jest.fn(),
+        getChannelVolume: jest.fn(() => 1),
+        setChannelVolume: jest.fn(),
+      } as never,
+      art: { characterAction: () => undefined } as unknown as Art,
+      rng: createRng(3),
+      storage: memoryStorage(),
+      state: newGameState('TEST', 'warrior'),
+    };
+    const scene = new BattleScene(ctx, { monsterIds, boss, backdrop: 'field', onEnd: jest.fn() });
+    return (scene as unknown as BattleInternals).battle.enemies;
+  };
+
+  it('toughens random-encounter monsters', () => {
+    const wolf = MONSTERS.get('wolf');
+    const [e] = enemiesOf(['wolf'], false);
+    expect(e.maxHp).toBe(Math.round((wolf?.stats.hp ?? 0) * RANDOM_ENCOUNTER_SCALE.hp));
+    expect(e.atk).toBe(Math.round((wolf?.stats.atk ?? 0) * RANDOM_ENCOUNTER_SCALE.power));
+  });
+
+  it('leaves boss and mini-boss fights, escorts included, unchanged', () => {
+    const wolf = MONSTERS.get('wolf');
+    const alpha = MONSTERS.get('alphaWolf');
+    const [boss, escort] = enemiesOf(['alphaWolf', 'wolf'], true);
+    expect(boss.atk).toBe(alpha?.stats.atk);
+    expect(escort.maxHp).toBe(wolf?.stats.hp);
+    expect(escort.atk).toBe(wolf?.stats.atk);
+  });
+});
 
 describe('BattleScene', () => {
   it("asks each party member for an action on their own turn and plays it out before the next one's", () => {

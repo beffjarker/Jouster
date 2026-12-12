@@ -106,7 +106,7 @@ describe('Jouster Quest balance with expected loot (plan 33.8)', () => {
     const table = ENCOUNTER_TABLES.get(tableId) ?? fail();
     const party = duo(a, b, level, tier).map(looted(steps));
     const kit = { herb: 8, tonic: 2, potion: 2 };
-    const stats = runMany(N, (i) => simulateFight(party, pickEncounter(table, createRng(31000 + i), MAX_PARTY), kit, createRng(32000 + i)));
+    const stats = runMany(N, (i) => simulateFight(party, pickEncounter(table, createRng(31000 + i), MAX_PARTY), kit, createRng(32000 + i), { random: true }));
     expect(stats.winRate).toBeGreaterThanOrEqual(0.9);
   });
 

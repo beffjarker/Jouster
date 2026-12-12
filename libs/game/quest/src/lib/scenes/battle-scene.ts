@@ -22,7 +22,7 @@ import { outfitOf } from '../art/outfit';
 import { ABILITIES } from '../data/abilities';
 import { ITEMS } from '../data/equipment';
 import { Backdrop } from '../data/maps';
-import { BOSS_HP_SCALE, FINALE_BOSS_IDS, MINI_BOSS_IDS, MONSTERS, WARDEN_IDS } from '../data/monsters';
+import { BOSS_HP_SCALE, FINALE_BOSS_IDS, MINI_BOSS_IDS, MONSTERS, RANDOM_ENCOUNTER_SCALE, WARDEN_IDS } from '../data/monsters';
 import { addToBag, createGear } from '../state/equipment';
 import { GameState, addItem } from '../state/game-state';
 import { rarityName, rollLoot } from '../state/loot';
@@ -268,7 +268,9 @@ export class BattleScene implements Scene {
       return def;
     });
     const hpScale = options.boss ? BOSS_HP_SCALE[Math.min(BOSS_HP_SCALE.length, this.members.length) - 1] : 1;
-    this.battle = new Battle(this.members.map(memberToCombatant), monstersToCombatants(defs, hpScale), {
+    // Every non-boss fight is a random encounter: those monsters are a little tougher.
+    const enemyScale = options.boss ? undefined : RANDOM_ENCOUNTER_SCALE;
+    this.battle = new Battle(this.members.map(memberToCombatant), monstersToCombatants(defs, hpScale, enemyScale), {
       abilities: ABILITIES,
       items: ITEMS,
       inventory: this.state.inventory,

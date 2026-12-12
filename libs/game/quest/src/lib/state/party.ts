@@ -186,8 +186,17 @@ export function memberToCombatant(m: PartyMember): Combatant {
 /** Chance that a common (non-boss) monster drops gold when defeated. */
 export const DEFAULT_GOLD_CHANCE = 0.55;
 
-/** Builds enemy combatants, naming duplicates "Slime A", "Slime B"... */
-export function monstersToCombatants(defs: MonsterDef[], hpScale = 1): Combatant[] {
+/** Extra toughness for every enemy in a fight: HP and power (ATK and MAG) multipliers. */
+export interface EnemyScale {
+  hp: number;
+  power: number;
+}
+
+/**
+ * Builds enemy combatants, naming duplicates "Slime A", "Slime B"... `hpScale` applies to bosses only; `scale`
+ * (used for random encounters) applies to every enemy.
+ */
+export function monstersToCombatants(defs: MonsterDef[], hpScale = 1, scale: EnemyScale = { hp: 1, power: 1 }): Combatant[] {
   const counts = new Map<string, number>();
   defs.forEach((d) => counts.set(d.id, (counts.get(d.id) ?? 0) + 1));
   const seen = new Map<string, number>();
@@ -195,7 +204,7 @@ export function monstersToCombatants(defs: MonsterDef[], hpScale = 1): Combatant
     const n = seen.get(d.id) ?? 0;
     seen.set(d.id, n + 1);
     const suffix = (counts.get(d.id) ?? 0) > 1 ? ` ${String.fromCharCode(65 + n)}` : '';
-    const hp = Math.max(1, Math.round(d.stats.hp * (d.boss ? hpScale : 1)));
+    const hp = Math.max(1, Math.round(d.stats.hp * (d.boss ? hpScale : 1) * scale.hp));
     return {
       id: `e${i}`,
       name: `${d.name}${suffix}`,
@@ -204,10 +213,10 @@ export function monstersToCombatants(defs: MonsterDef[], hpScale = 1): Combatant
       maxHp: hp,
       mp: d.stats.mp,
       maxMp: d.stats.mp,
-      atk: d.stats.atk,
+      atk: Math.round(d.stats.atk * scale.power),
       def: d.stats.def,
       agi: d.stats.agi,
-      mag: d.stats.mag,
+      mag: Math.round(d.stats.mag * scale.power),
       critChance: d.critChance ?? 1 / 64,
       hits: 1,
       hitMultiplier: 1,

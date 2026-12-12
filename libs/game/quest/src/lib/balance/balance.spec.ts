@@ -11,9 +11,11 @@ import { MONSTERS } from '../data/monsters';
 import { monstersToCombatants } from '../state/party';
 import { mapDef } from '../data/maps';
 import { armed, duo, geared, tier2 } from './kits';
-import { arrivalFight, bossNpc, bossTrek, fieldTopUp, findSightRoute, sightRoute, trekTables, walkIn } from './arrival';
+import { STEPS_BETWEEN_FIGHTS, arrivalFight, bossNpc, bossTrek, fieldTopUp, findSightRoute, sightRoute, trekTables, walkIn } from './arrival';
 
 const N = 400;
+/** Random-encounter fights use the game's tougher random-encounter monsters. */
+const RANDOM = { random: true } as const;
 
 function startKit(classId: ClassId): Record<string, number> {
   return startingInventory(classId);
@@ -64,7 +66,7 @@ describe('Jouster Quest balance (plan section 4.6)', () => {
     const table = ENCOUNTER_TABLES.get('greenwood') ?? fail();
     const stats = runMany(N, (i) => {
       const rng = createRng(5000 + i);
-      return simulateFight([createMember('h', 'Hero', id, 3)], pickEncounter(table, rng, SOLO_MAX_ENEMIES), startKit(id), rng);
+      return simulateFight([createMember('h', 'Hero', id, 3)], pickEncounter(table, rng, SOLO_MAX_ENEMIES), startKit(id), rng, RANDOM);
     });
     greenwood.set(id, stats);
     expect(stats.winRate).toBeGreaterThanOrEqual(0.9);
@@ -335,7 +337,7 @@ describe('Jouster Quest balance (plan section 4.6)', () => {
       let reached = 0;
       for (let fight = 0; fight < 20; fight++) {
         const ids = pickEncounter(ENCOUNTER_TABLES.get(fight % 2 ? 'hills' : 'forest') ?? fail(), rng);
-        const result = simulateFight(party, ids, { herb: 3 }, rng);
+        const result = simulateFight(party, ids, { herb: 3 }, rng, RANDOM);
         if (result.outcome !== 'victory') {
           continue;
         }
@@ -367,7 +369,7 @@ describe('Jouster Quest balance (plan section 4.6)', () => {
   it.each(southPairs)('a level-10 %s + level-9 %s win >= 90%% of %s fights with tier-3 gear', (a, b, tableId) => {
     const table = ENCOUNTER_TABLES.get(tableId) ?? fail();
     const party = duo(a, b, 10, 3);
-    const stats = runMany(N, (i) => simulateFight(party, pickEncounter(table, createRng(31000 + i), MAX_PARTY), actTwoKit, createRng(32000 + i)));
+    const stats = runMany(N, (i) => simulateFight(party, pickEncounter(table, createRng(31000 + i), MAX_PARTY), actTwoKit, createRng(32000 + i), RANDOM));
     expect(stats.winRate).toBeGreaterThanOrEqual(0.9);
   });
 
@@ -431,7 +433,7 @@ describe('Jouster Quest balance (plan section 4.6)', () => {
   it.each(northPairs)('a level-13 %s + level-12 %s win >= 90%% of %s fights with tier-4 gear', (a, b, tableId) => {
     const table = ENCOUNTER_TABLES.get(tableId) ?? fail();
     const party = duo(a, b, 13, 4);
-    const stats = runMany(N, (i) => simulateFight(party, pickEncounter(table, createRng(41000 + i), MAX_PARTY), actThreeKit, createRng(42000 + i)));
+    const stats = runMany(N, (i) => simulateFight(party, pickEncounter(table, createRng(41000 + i), MAX_PARTY), actThreeKit, createRng(42000 + i), RANDOM));
     expect(stats.winRate).toBeGreaterThanOrEqual(0.9);
   });
 
@@ -493,7 +495,7 @@ describe('Jouster Quest balance (plan section 4.6)', () => {
   it.each(emberPairs)('a level-16 %s + level-15 %s win >= 90%% of %s fights with tier-5 gear', (a, b, tableId) => {
     const table = ENCOUNTER_TABLES.get(tableId) ?? fail();
     const party = duo(a, b, 16, 5);
-    const stats = runMany(N, (i) => simulateFight(party, pickEncounter(table, createRng(61000 + i), MAX_PARTY), finaleKit, createRng(62000 + i)));
+    const stats = runMany(N, (i) => simulateFight(party, pickEncounter(table, createRng(61000 + i), MAX_PARTY), finaleKit, createRng(62000 + i), RANDOM));
     expect(stats.winRate).toBeGreaterThanOrEqual(0.9);
   });
 
@@ -635,6 +637,7 @@ function stageStats(classId: ClassId, stage: Stage, levelOffset = 0): { winRate:
   return runMany(N, (i) =>
     arrivalFight([m], stage.trek ?? [], stage.fight(createRng(51000 + i)), kit, createRng(52000 + i), {
       bossHpScale: stage.bossHpScale,
+      random: !stage.bossHpScale,
     }),
   );
 }
@@ -646,7 +649,7 @@ function streak(classId: ClassId, stage: Stage, seed: number, cap = 25): number 
   let inv = { ...(stage.kit ?? startKit(classId)) };
   let steps = 0;
   for (let won = 0; won < cap; won++) {
-    const r = simulateFight([m], stage.fight(rng), inv, rng, { bossHpScale: stage.bossHpScale });
+    const r = simulateFight([m], stage.fight(rng), inv, rng, { bossHpScale: stage.bossHpScale, random: !stage.bossHpScale });
     if (r.outcome !== 'victory') {
       return won;
     }
@@ -654,8 +657,7 @@ function streak(classId: ClassId, stage: Stage, seed: number, cap = 25): number 
     m.mp = r.mp[0];
     inv = r.inventory;
     fieldTopUp(m, inv);
-    // About 16 steps between random encounters (4 grace steps + ~1/12 per step after).
-    for (let s = 0; s < 16; s++) {
+    for (let s = 0; s < STEPS_BETWEEN_FIGHTS; s++) {
       applyFieldRegen(m, ++steps, true);
     }
   }
