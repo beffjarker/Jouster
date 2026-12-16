@@ -22,16 +22,18 @@ describe('NavigationComponent menu visibility', () => {
   });
 
   it('shows only public pages when logged out', () => {
-    expect(labels()).toEqual(['Interactive Playground', 'Jouster Quest', 'About', 'Contact']);
-    expect(labels()).not.toContain('Life Map');
+    expect(labels()).toEqual([
+      'Interactive Playground', 'Old Flash Experiments', 'Jouster Quest', 'About', 'Contact',
+    ]);
+    expect(labels()).not.toContain('Emails');
   });
 
-  it('reveals private pages, including Life Map, once logged in', () => {
+  it('reveals private pages once logged in', () => {
     authenticated$.next(true);
     spectator.detectChanges();
 
     expect(labels()).toEqual(
-      expect.arrayContaining(['Life Map', 'Emails', 'Music', 'Highlights', 'Fibonacci', 'Conversations']),
+      expect.arrayContaining(['Emails', 'Music', 'Highlights', 'Fibonacci', 'Conversations']),
     );
   });
 
@@ -41,6 +43,8 @@ describe('NavigationComponent menu visibility', () => {
     authenticated$.next(false);
     spectator.detectChanges();
 
-    expect(labels()).toEqual(['Interactive Playground', 'Jouster Quest', 'About', 'Contact']);
+    expect(labels()).toEqual([
+      'Interactive Playground', 'Old Flash Experiments', 'Jouster Quest', 'About', 'Contact',
+    ]);
   });
 });

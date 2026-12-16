@@ -49,15 +49,6 @@ export const PAGE_REGISTRY: PageConfig[] = [
     isPublic: false,
   },
   {
-    path: '/timeline',
-    title: 'Life Map',
-    icon: '📅',
-    description: 'Interactive visualization',
-    showTitleOnPage: true,
-    requiresAuth: true,
-    isPublic: false,
-  },
-  {
     path: '/fibonacci',
     title: 'Fibonacci',
     icon: '🔢',
@@ -134,7 +125,7 @@ export function getPageConfig(path: string): PageConfig | undefined {
  * including its child paths.
  */
 export function isPrivatePath(url: string): boolean {
-  // Drop query/fragment, then Angular matrix params (`/timeline;year=2020`) from each segment.
+  // Drop query/fragment, then Angular matrix params (`/emails;folder=inbox`) from each segment.
   const path = url
     .split(/[?#]/)[0]
     .split('/')

@@ -32,6 +32,6 @@ test('Lambda exports the real app and reports the exact release markers', async 
 });
 
 test('Lambda HTTP API integration retains deny-by-default authentication', async () => {
-  const response = await handler(event('/api/life-map/entries'), {});
+  const response = await handler(event('/api/emails'), {});
   assert.equal(response.statusCode, 401);
 });

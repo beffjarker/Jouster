@@ -42,7 +42,6 @@ const { buildSessionOptions } = require('./config/session');
 // Import routes
 const emailRoutes = require('./routes/emails');
 const authRoutes = require('./routes/auth');
-const lifeMapRoutes = require('./routes/life-map');
 
 // Import auth guard (deny-by-default for /api) and CSRF header check
 const { apiAuthGate, requireXhrForWrites } = require('./middleware/auth-guard');
@@ -154,8 +153,6 @@ app.use('/api', apiAuthGate);
 
 app.use('/api/auth', authRoutes);
 
-// Mount life-map routes (also auth-protected internally)
-app.use('/api/life-map', lifeMapRoutes);
 
 // Mount email routes
 app.use('/api/emails', emailRoutes);

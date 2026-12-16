@@ -28,7 +28,6 @@ export class NavigationComponent implements OnInit, OnDestroy {
   public navigationItems: NavigationItem[] = [
     { path: '/interactive-playground', label: 'Interactive Playground', icon: '🎨', description: '56+ interactive presets' },
     { path: '/highlights', label: 'Highlights', icon: '⭐', description: 'Featured content' },
-    { path: '/timeline', label: 'Life Map', icon: '📅', description: 'Interactive visualization' },
     { path: '/conversation-history', label: 'Conversations', icon: '💬', description: 'Chat history & analysis' },
     { path: '/fibonacci', label: 'Fibonacci', icon: '🔢', description: 'Mathematical visualizations' },
     { path: '/music', label: 'Music', icon: '🎵', description: 'Music player & listening history' },

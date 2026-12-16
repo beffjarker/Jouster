@@ -47,7 +47,7 @@ describe('AuthService', () => {
     beforeEach(() => respondToStartupCheck(true));
 
     it('marks logged out and leaves a private page', () => {
-      router.url = '/timeline?year=2020';
+      router.url = '/emails?folder=inbox';
 
       service.endSession();
 

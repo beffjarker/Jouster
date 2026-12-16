@@ -63,7 +63,7 @@ are not used as a server constructor.
 
 **Client (`jouster-ui`):** there is no visible login link. `Ctrl+Shift+;` opens a password dialog
 (Enter submits, Esc closes); pressed while logged in it asks "End session?" (Enter confirms, Esc
-cancels). Only genuine, non-repeated key presses count. Private menu items (e.g. Life Map) are shown
+cancels). Only genuine, non-repeated key presses count. Private menu items (e.g. Emails) are shown
 only while logged in, and any `401` from a private API logs the client out and leaves private pages.
 Hiding UI is cosmetic — the server-side gate above is the actual protection.
 

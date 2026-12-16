@@ -71,12 +71,6 @@ export const appRoutes: Route[] = [
     canActivate: [authGuard],
   },
   {
-    path: 'timeline',
-    data: routeData('/timeline'),
-    loadComponent: () => import('./pages/timeline/timeline.component').then(m => m.TimelineComponent),
-    canActivate: [authGuard],
-  },
-  {
     path: 'conversation-history',
     data: routeData('/conversation-history'),
     loadComponent: () => import('./pages/conversation-history/conversation-history.component').then(m => m.ConversationHistoryComponent),

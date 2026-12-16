@@ -38,7 +38,6 @@ describe('Jouster App E2E', () => {
         'nav-link-listening-history',
         'nav-link-conversation-history',
         'nav-link-music',
-        'nav-link-timeline',
         'nav-link-flash-experiments'
       ];
 

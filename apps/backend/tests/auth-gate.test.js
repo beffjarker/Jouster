@@ -50,7 +50,6 @@ const PROTECTED_GETS = [
   '/api/instagram/user',
   '/api/instagram/user/media',
   '/api/lastfm/recent-tracks',
-  '/api/life-map/entries',
   '/api/does-not-exist',
 ];
 
@@ -72,7 +71,7 @@ test('state-changing request without X-Requested-With is rejected with 403', asy
 });
 
 test('protected write with the header but no session returns 401', async () => {
-  const res = await request('/api/life-map/entries', { method: 'POST', headers: XHR, body: {} });
+  const res = await request('/api/emails', { method: 'POST', headers: XHR, body: {} });
   assert.equal(res.status, 401);
 });
 

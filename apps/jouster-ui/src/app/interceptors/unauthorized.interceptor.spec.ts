@@ -34,7 +34,7 @@ describe('unauthorizedInterceptor', () => {
   };
 
   it('ends the session and re-throws on a 401 from a private same-origin API', () => {
-    const onError = request('/api/life-map/entries', 401);
+    const onError = request('/api/emails', 401);
 
     expect(endSession).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 401 }));
