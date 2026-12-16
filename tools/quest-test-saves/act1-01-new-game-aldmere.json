@@ -1,0 +1,48 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "ROWAN",
+      "classId": "wizard",
+      "level": 1,
+      "xp": 2,
+      "hp": 20,
+      "mp": 16,
+      "weaponId": "oakStaff"
+    }
+  ],
+  "gold": 50,
+  "inventory": {
+    "herb": 3
+  },
+  "flags": {},
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "ranger",
+      "name": "Ashe"
+    },
+    "thornwick": {
+      "classId": "cleric",
+      "name": "Tamsin"
+    },
+    "brookhollow": {
+      "classId": "paladin",
+      "name": "Joan"
+    },
+    "cave": {
+      "classId": "rogue",
+      "name": "Rook"
+    }
+  },
+  "explored": {},
+  "quests": {},
+  "mapId": "aldmere",
+  "x": 6,
+  "y": 5,
+  "facing": "up",
+  "steps": 0,
+  "stepsSinceBattle": 1,
+  "playSeconds": 0
+}

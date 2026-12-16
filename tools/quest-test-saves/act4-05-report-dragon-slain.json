@@ -1,0 +1,98 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "WREN",
+      "classId": "ranger",
+      "level": 19,
+      "xp": 6852,
+      "hp": 153,
+      "mp": 40,
+      "weaponId": "drakeKnife",
+      "armorId": "cinderMail",
+      "accessoryId": "emberHeart"
+    },
+    {
+      "id": "tavern",
+      "name": "Ilya",
+      "classId": "wizard",
+      "level": 18,
+      "xp": 5948,
+      "hp": 117,
+      "mp": 101,
+      "weaponId": "cinderStaff",
+      "armorId": "emberSilk",
+      "accessoryId": "emberHeart"
+    },
+    {
+      "id": "cave",
+      "name": "Garrick",
+      "classId": "warrior",
+      "level": 18,
+      "xp": 5644,
+      "hp": 201,
+      "mp": 0,
+      "weaponId": "dragonfangSword",
+      "armorId": "dragonPlate",
+      "shieldId": "basaltShield",
+      "accessoryId": "emberHeart"
+    }
+  ],
+  "gold": 2400,
+  "inventory": {
+    "herb": 3,
+    "potion": 4,
+    "tonic": 2
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true,
+    "wyvernMatriarchDefeated": true,
+    "actThreeComplete": true,
+    "dragonbaneForged": true,
+    "vyrmorthDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "wizard",
+      "name": "Ilya"
+    },
+    "thornwick": {
+      "classId": "cleric",
+      "name": "Tamsin"
+    },
+    "brookhollow": {
+      "classId": "paladin",
+      "name": "Maren"
+    },
+    "cave": {
+      "classId": "warrior",
+      "name": "Garrick"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "aldmere",
+  "x": 6,
+  "y": 4,
+  "facing": "up",
+  "steps": 11160,
+  "stepsSinceBattle": 7,
+  "playSeconds": 44640
+}

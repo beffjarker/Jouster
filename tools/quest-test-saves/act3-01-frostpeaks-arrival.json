@@ -1,0 +1,95 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "EIRA",
+      "classId": "wizard",
+      "level": 12,
+      "xp": 2092,
+      "hp": 83,
+      "mp": 71,
+      "weaponId": "mirageStaff",
+      "armorId": "mirageRobe",
+      "accessoryId": "scarabAmulet"
+    },
+    {
+      "id": "tavern",
+      "name": "Hilda",
+      "classId": "warrior",
+      "level": 11,
+      "xp": 1622,
+      "hp": 128,
+      "mp": 0,
+      "weaponId": "sunSteelSword",
+      "armorId": "sunPlate",
+      "shieldId": "towerShield",
+      "accessoryId": "scarabAmulet"
+    },
+    {
+      "id": "thornwick",
+      "name": "Rook",
+      "classId": "rogue",
+      "level": 11,
+      "xp": 1703,
+      "hp": 92,
+      "mp": 0,
+      "weaponId": "fangDaggers",
+      "armorId": "shadowLeather",
+      "accessoryId": "scarabAmulet"
+    }
+  ],
+  "gold": 700,
+  "inventory": {
+    "herb": 6,
+    "potion": 5,
+    "tonic": 5,
+    "phoenixFeather": 1
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Hilda"
+    },
+    "thornwick": {
+      "classId": "rogue",
+      "name": "Rook"
+    },
+    "brookhollow": {
+      "classId": "ranger",
+      "name": "Fenn"
+    },
+    "cave": {
+      "classId": "paladin",
+      "name": "Maren"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "frostpeaks",
+  "x": 32,
+  "y": 43,
+  "facing": "up",
+  "steps": 6120,
+  "stepsSinceBattle": 8,
+  "playSeconds": 24480
+}

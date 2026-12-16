@@ -1,0 +1,98 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "THEO",
+      "classId": "paladin",
+      "level": 15,
+      "xp": 3572,
+      "hp": 142,
+      "mp": 36,
+      "weaponId": "glacierBlade",
+      "armorId": "glacierPlate",
+      "shieldId": "wyvernShield",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "thornwick",
+      "name": "Tamsin",
+      "classId": "cleric",
+      "level": 14,
+      "xp": 3072,
+      "hp": 120,
+      "mp": 68,
+      "weaponId": "rimeMace",
+      "armorId": "frostMail",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "brookhollow",
+      "name": "Fenn",
+      "classId": "ranger",
+      "level": 14,
+      "xp": 3448,
+      "hp": 120,
+      "mp": 30,
+      "weaponId": "wolfsbaneKnife",
+      "armorId": "frostMail",
+      "accessoryId": "frostCharm"
+    }
+  ],
+  "gold": 900,
+  "inventory": {
+    "herb": 4,
+    "potion": 8,
+    "tonic": 5,
+    "phoenixFeather": 2
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true,
+    "wyvernMatriarchDefeated": true,
+    "actThreeComplete": true,
+    "dragonbaneForged": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Bren"
+    },
+    "thornwick": {
+      "classId": "cleric",
+      "name": "Tamsin"
+    },
+    "brookhollow": {
+      "classId": "ranger",
+      "name": "Fenn"
+    },
+    "cave": {
+      "classId": "rogue",
+      "name": "Rook"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "embermountains",
+  "x": 30,
+  "y": 43,
+  "facing": "up",
+  "steps": 8820,
+  "stepsSinceBattle": 1,
+  "playSeconds": 35280
+}

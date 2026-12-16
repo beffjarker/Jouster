@@ -1,0 +1,57 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "ILSE",
+      "classId": "wizard",
+      "level": 7,
+      "xp": 499,
+      "hp": 50,
+      "mp": 46,
+      "weaponId": "runeStaff",
+      "armorId": "sageRobe"
+    }
+  ],
+  "gold": 120,
+  "inventory": {
+    "herb": 6,
+    "tonic": 4
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Torvald"
+    },
+    "thornwick": {
+      "classId": "rogue",
+      "name": "Nim"
+    },
+    "brookhollow": {
+      "classId": "cleric",
+      "name": "Sera"
+    },
+    "cave": {
+      "classId": "paladin",
+      "name": "Maren"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "brookhollow": "active"
+  },
+  "mapId": "overworld",
+  "x": 38,
+  "y": 61,
+  "facing": "right",
+  "steps": 1710,
+  "stepsSinceBattle": 4,
+  "playSeconds": 6840
+}

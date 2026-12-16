@@ -1,0 +1,55 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "ODA",
+      "classId": "paladin",
+      "level": 7,
+      "xp": 509,
+      "hp": 70,
+      "mp": 20,
+      "weaponId": "oathBlade",
+      "armorId": "plateArmor",
+      "shieldId": "kiteShield"
+    }
+  ],
+  "gold": 210,
+  "inventory": {
+    "herb": 5,
+    "tonic": 2
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "sawRuins": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "wizard",
+      "name": "Morwen"
+    },
+    "thornwick": {
+      "classId": "warrior",
+      "name": "Bren"
+    },
+    "brookhollow": {
+      "classId": "cleric",
+      "name": "Ivo"
+    },
+    "cave": {
+      "classId": "rogue",
+      "name": "Kestrel"
+    }
+  },
+  "explored": {},
+  "quests": {},
+  "mapId": "aldmere",
+  "x": 6,
+  "y": 4,
+  "facing": "up",
+  "steps": 1350,
+  "stepsSinceBattle": 0,
+  "playSeconds": 5400
+}

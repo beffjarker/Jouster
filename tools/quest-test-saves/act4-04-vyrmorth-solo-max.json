@@ -1,0 +1,73 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "ZED",
+      "classId": "cleric",
+      "level": 30,
+      "xp": 20783,
+      "hp": 219,
+      "mp": 132,
+      "weaponId": "obsidianMace",
+      "armorId": "cinderMail",
+      "accessoryId": "emberHeart"
+    }
+  ],
+  "gold": 9999,
+  "inventory": {
+    "herb": 20,
+    "potion": 20,
+    "tonic": 20,
+    "phoenixFeather": 5
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true,
+    "wyvernMatriarchDefeated": true,
+    "actThreeComplete": true,
+    "dragonbaneForged": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "ranger",
+      "name": "Ashe"
+    },
+    "thornwick": {
+      "classId": "paladin",
+      "name": "Joan"
+    },
+    "brookhollow": {
+      "classId": "warrior",
+      "name": "Hilda"
+    },
+    "cave": {
+      "classId": "rogue",
+      "name": "Nim"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "vyrmorthLair",
+  "x": 10,
+  "y": 13,
+  "facing": "up",
+  "steps": 18000,
+  "stepsSinceBattle": 3,
+  "playSeconds": 72000
+}

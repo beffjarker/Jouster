@@ -1,0 +1,48 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "VEXA",
+      "classId": "rogue",
+      "level": 3,
+      "xp": 69,
+      "hp": 21,
+      "mp": 0,
+      "weaponId": "twinDaggers"
+    }
+  ],
+  "gold": 140,
+  "inventory": {
+    "herb": 6
+  },
+  "flags": {},
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Torvald"
+    },
+    "thornwick": {
+      "classId": "wizard",
+      "name": "Quill"
+    },
+    "brookhollow": {
+      "classId": "ranger",
+      "name": "Linden"
+    },
+    "cave": {
+      "classId": "paladin",
+      "name": "Maren"
+    }
+  },
+  "explored": {},
+  "quests": {},
+  "mapId": "overworld",
+  "x": 24,
+  "y": 37,
+  "facing": "down",
+  "steps": 360,
+  "stepsSinceBattle": 2,
+  "playSeconds": 1440
+}

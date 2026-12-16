@@ -8,7 +8,7 @@
 > - Development workflows → [.github/instructions/development.md](./instructions/development.md)
 > - Contribution guidelines → [CONTRIBUTING.md](../CONTRIBUTING.md)
 > - Nx-specific rules → [.github/instructions/nx.instructions.md](./instructions/nx.instructions.md)
-> - Personal instructions → `dev-tools/copilot-personal-instructions.md` *(gitignored, loaded via [personal.instructions.md](./instructions/personal.instructions.md))*
+> - Personal instructions → `dev-journal/_meta/personal-instructions.md` *(gitignored, loaded via [personal.instructions.md](./instructions/personal.instructions.md))*
 
 ---
 
@@ -50,7 +50,7 @@ Verification: Please test by [specific action]
 
 **Is it Jouster work?** This repo is **public**. Jouster = the website, Jouster Quest (`libs/game`), games/apps built
 for the site, and its CI/AWS hosting. Caspian voice logic belongs in the private caspian-ha-conversation repo. The
-Caspian UI, LAA/runner, and network/devices/homelab tooling belong in private `dev-tools/`. **Never** add those here,
+Caspian UI, LAA/runner, and network/devices/homelab tooling belong in the private caspian repo. **Never** add those here,
 and never add home-network data (devices, MACs, IPs), marker/log files (`.nabu/`), or orphan files that nothing
 imports or routes. No real change = no PR. Full rules: `CONTRIBUTING.md` → "Is this the right repository?".
 
@@ -174,7 +174,7 @@ find . -name "*.ts" > tmp/files.txt && cat tmp/files.txt
   - `bin/`: Executable scripts
   - `tmp/`: Temporary files for command output (gitignored)
   - `dev-journal/`: Personal notes, work tracking, internal documentation (gitignored, local only)
-  - `dev-tools/`: Development tools and utilities (gitignored, local only)
+  - `dev-tools/`: Retired private tools folder (gitignored); its tools moved to `tools/` here or to private repos
 - Each app/lib may have its own `src/` with `lib/`, `assets/`, `environments/`.
 - **Nx conventions:** Use `project.json` in app/lib roots, and centralized config in `nx.json`, `workspace.json`, `tsconfig.base.json`.
 - **Reuse:** Reference shared code from `libs/`—never duplicate logic in `apps/`.
@@ -478,8 +478,8 @@ class UserProfile {}
 
 ## 18. Personal Instructions (Developer-Specific)
 
-- **Always load** `dev-tools/copilot-personal-instructions.md` at the start of every session
-- This file is gitignored — each developer maintains their own copy in the `dev-tools/` directory
+- **Always load** `dev-journal/_meta/personal-instructions.md` at the start of every session
+- This file is gitignored — each developer maintains their own copy in the `dev-journal/` directory
 - Personal instructions contain workflow preferences, terminal habits, and developer-specific overrides
 - **Precedence:** Personal preferences (style, workflow) override general guidance; shared rules (security, code standards) always apply
 - If the file does not exist, continue with shared instructions only (no error)

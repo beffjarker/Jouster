@@ -1,0 +1,95 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "HALE",
+      "classId": "paladin",
+      "level": 13,
+      "xp": 2895,
+      "hp": 116,
+      "mp": 32,
+      "weaponId": "aegisBlade",
+      "armorId": "sunPlate",
+      "shieldId": "towerShield",
+      "accessoryId": "scarabAmulet"
+    },
+    {
+      "id": "brookhollow",
+      "name": "Garrick",
+      "classId": "warrior",
+      "level": 12,
+      "xp": 2326,
+      "hp": 136,
+      "mp": 0,
+      "weaponId": "sunSteelSword",
+      "armorId": "sunPlate",
+      "shieldId": "towerShield",
+      "accessoryId": "scarabAmulet"
+    },
+    {
+      "id": "cave",
+      "name": "Rook",
+      "classId": "rogue",
+      "level": 12,
+      "xp": 2185,
+      "hp": 98,
+      "mp": 0,
+      "weaponId": "fangDaggers",
+      "armorId": "shadowLeather",
+      "accessoryId": "scarabAmulet"
+    }
+  ],
+  "gold": 4000,
+  "inventory": {
+    "herb": 4,
+    "potion": 4,
+    "tonic": 3
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "wizard",
+      "name": "Ilya"
+    },
+    "thornwick": {
+      "classId": "cleric",
+      "name": "Tamsin"
+    },
+    "brookhollow": {
+      "classId": "warrior",
+      "name": "Garrick"
+    },
+    "cave": {
+      "classId": "rogue",
+      "name": "Rook"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "frostgate",
+  "x": 12,
+  "y": 12,
+  "facing": "up",
+  "steps": 6660,
+  "stepsSinceBattle": 6,
+  "playSeconds": 26640
+}

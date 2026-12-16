@@ -1,0 +1,74 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "SKYE",
+      "classId": "ranger",
+      "level": 8,
+      "xp": 679,
+      "hp": 66,
+      "mp": 18,
+      "weaponId": "longKnife",
+      "armorId": "chainMail"
+    },
+    {
+      "id": "tavern",
+      "name": "Sera",
+      "classId": "cleric",
+      "level": 5,
+      "xp": 201,
+      "hp": 48,
+      "mp": 32,
+      "weaponId": "ironMace",
+      "armorId": "chainMail"
+    }
+  ],
+  "gold": 240,
+  "inventory": {
+    "herb": 7,
+    "tonic": 2,
+    "phoenixFeather": 1
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "thornwickNight": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "cleric",
+      "name": "Sera"
+    },
+    "thornwick": {
+      "classId": "rogue",
+      "name": "Kestrel"
+    },
+    "brookhollow": {
+      "classId": "warrior",
+      "name": "Torvald"
+    },
+    "cave": {
+      "classId": "paladin",
+      "name": "Maren"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "thornwick": "active",
+    "brookhollow": "available",
+    "cave": "available",
+    "tavern": "done"
+  },
+  "mapId": "overworld",
+  "x": 70,
+  "y": 55,
+  "facing": "up",
+  "steps": 2160,
+  "stepsSinceBattle": 7,
+  "playSeconds": 8640
+}

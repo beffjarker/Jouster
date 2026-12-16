@@ -1,0 +1,86 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "KAEL",
+      "classId": "rogue",
+      "level": 8,
+      "xp": 694,
+      "hp": 66,
+      "mp": 0,
+      "weaponId": "steelDaggers",
+      "armorId": "leatherArmor"
+    },
+    {
+      "id": "tavern",
+      "name": "Hilda",
+      "classId": "warrior",
+      "level": 6,
+      "xp": 439,
+      "hp": 78,
+      "mp": 0,
+      "weaponId": "ironSword",
+      "armorId": "plateArmor",
+      "shieldId": "kiteShield"
+    },
+    {
+      "id": "brookhollow",
+      "name": "Ashe",
+      "classId": "ranger",
+      "level": 5,
+      "xp": 254,
+      "hp": 48,
+      "mp": 12,
+      "weaponId": "longKnife",
+      "armorId": "chainMail"
+    }
+  ],
+  "gold": 330,
+  "inventory": {
+    "herb": 9,
+    "tonic": 3
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Hilda"
+    },
+    "thornwick": {
+      "classId": "cleric",
+      "name": "Elin"
+    },
+    "brookhollow": {
+      "classId": "ranger",
+      "name": "Ashe"
+    },
+    "cave": {
+      "classId": "wizard",
+      "name": "Morwen"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "cave": "ready",
+    "thornwick": "available",
+    "tavern": "done",
+    "brookhollow": "done"
+  },
+  "mapId": "goblinCave",
+  "x": 18,
+  "y": 2,
+  "facing": "up",
+  "steps": 2700,
+  "stepsSinceBattle": 11,
+  "playSeconds": 10800
+}

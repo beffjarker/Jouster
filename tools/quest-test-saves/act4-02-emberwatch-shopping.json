@@ -1,0 +1,98 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "SABLE",
+      "classId": "rogue",
+      "level": 16,
+      "xp": 4826,
+      "hp": 126,
+      "mp": 0,
+      "weaponId": "icicleDaggers",
+      "armorId": "snowcatLeather",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "tavern",
+      "name": "Torvald",
+      "classId": "warrior",
+      "level": 15,
+      "xp": 3771,
+      "hp": 174,
+      "mp": 0,
+      "weaponId": "frostbrandSword",
+      "armorId": "glacierPlate",
+      "shieldId": "wyvernShield",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "cave",
+      "name": "Ivo",
+      "classId": "cleric",
+      "level": 15,
+      "xp": 3821,
+      "hp": 126,
+      "mp": 72,
+      "weaponId": "rimeMace",
+      "armorId": "frostMail",
+      "accessoryId": "frostCharm"
+    }
+  ],
+  "gold": 6000,
+  "inventory": {
+    "herb": 4,
+    "potion": 6,
+    "tonic": 4,
+    "phoenixFeather": 1
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true,
+    "wyvernMatriarchDefeated": true,
+    "actThreeComplete": true,
+    "dragonbaneForged": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Torvald"
+    },
+    "thornwick": {
+      "classId": "ranger",
+      "name": "Fenn"
+    },
+    "brookhollow": {
+      "classId": "wizard",
+      "name": "Zephyr"
+    },
+    "cave": {
+      "classId": "cleric",
+      "name": "Ivo"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "emberwatch",
+  "x": 12,
+  "y": 12,
+  "facing": "up",
+  "steps": 9450,
+  "stepsSinceBattle": 6,
+  "playSeconds": 37800
+}
