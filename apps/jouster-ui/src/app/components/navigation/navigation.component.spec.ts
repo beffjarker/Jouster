@@ -25,7 +25,6 @@ describe('NavigationComponent', () => {
         { path: 'highlights', component: MockRouteComponent },
         { path: 'conversation-history', component: MockRouteComponent },
         { path: 'music', component: MockRouteComponent },
-        { path: 'timeline', component: MockRouteComponent },
         { path: 'flash-experiments', component: MockRouteComponent },
         { path: 'emails', component: MockRouteComponent }
       ])
@@ -92,7 +91,6 @@ describe('NavigationComponent', () => {
       expect(linkTexts).toContain('Home');
       expect(linkTexts).toContain('Conversations');
       expect(linkTexts).toContain('Music');
-      expect(linkTexts).toContain('Timeline');
       expect(linkTexts).toContain('Flash Experiments');
       expect(linkTexts).toContain('Emails');
     });
