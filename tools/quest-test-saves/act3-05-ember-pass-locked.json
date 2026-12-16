@@ -1,0 +1,96 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "GRIM",
+      "classId": "warrior",
+      "level": 14,
+      "xp": 2940,
+      "hp": 166,
+      "mp": 0,
+      "weaponId": "frostbrandSword",
+      "armorId": "glacierPlate",
+      "shieldId": "wyvernShield",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "brookhollow",
+      "name": "Ilya",
+      "classId": "wizard",
+      "level": 13,
+      "xp": 2780,
+      "hp": 92,
+      "mp": 76,
+      "weaponId": "auroraStaff",
+      "armorId": "auroraRobe",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "thornwick",
+      "name": "Fenn",
+      "classId": "ranger",
+      "level": 13,
+      "xp": 2459,
+      "hp": 114,
+      "mp": 28,
+      "weaponId": "wolfsbaneKnife",
+      "armorId": "frostMail",
+      "accessoryId": "frostCharm"
+    }
+  ],
+  "gold": 1100,
+  "inventory": {
+    "herb": 3,
+    "potion": 6,
+    "tonic": 3,
+    "phoenixFeather": 1
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true,
+    "wyvernMatriarchDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "cleric",
+      "name": "Elin"
+    },
+    "thornwick": {
+      "classId": "ranger",
+      "name": "Fenn"
+    },
+    "brookhollow": {
+      "classId": "wizard",
+      "name": "Ilya"
+    },
+    "cave": {
+      "classId": "paladin",
+      "name": "Cedric"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "frostpeaks",
+  "x": 20,
+  "y": 4,
+  "facing": "up",
+  "steps": 8010,
+  "stepsSinceBattle": 8,
+  "playSeconds": 32040
+}

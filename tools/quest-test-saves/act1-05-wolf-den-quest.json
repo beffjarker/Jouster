@@ -1,0 +1,72 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "MAREK",
+      "classId": "cleric",
+      "level": 7,
+      "xp": 588,
+      "hp": 60,
+      "mp": 40,
+      "weaponId": "ironMace",
+      "armorId": "chainMail"
+    },
+    {
+      "id": "brookhollow",
+      "name": "Maren",
+      "classId": "paladin",
+      "level": 4,
+      "xp": 122,
+      "hp": 52,
+      "mp": 14,
+      "weaponId": "oathBlade",
+      "armorId": "plateArmor",
+      "shieldId": "kiteShield"
+    }
+  ],
+  "gold": 160,
+  "inventory": {
+    "herb": 6,
+    "tonic": 3
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "giantToadDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "ranger",
+      "name": "Linden"
+    },
+    "thornwick": {
+      "classId": "rogue",
+      "name": "Nim"
+    },
+    "brookhollow": {
+      "classId": "paladin",
+      "name": "Maren"
+    },
+    "cave": {
+      "classId": "wizard",
+      "name": "Zephyr"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "active",
+    "thornwick": "available",
+    "brookhollow": "done"
+  },
+  "mapId": "wolfDen",
+  "x": 8,
+  "y": 11,
+  "facing": "up",
+  "steps": 1800,
+  "stepsSinceBattle": 11,
+  "playSeconds": 7200
+}

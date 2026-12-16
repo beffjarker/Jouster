@@ -56,6 +56,21 @@ ffdec.exe -export all ../extracted_content/ ../../temp_flash_exps/example.swf
 #### Integration with Jouster
 FFDec is used to analyze and extract assets from Flash files in the `temp_flash_exps/` directory for the Flash Experiments feature. Extracted content is processed and converted to modern web technologies (Canvas, WebGL, etc.).
 
+### Baseline diff scripts
+**Location:** `tools/lint-baseline-diff.js`, `tools/test-baseline-diff.js`
+**Purpose:** Compare a branch run of ESLint or Jest against a baseline run (for example `main`), so a PR only has to
+account for the errors and failures it adds.
+
+```bash
+node tools/lint-baseline-diff.js <baseline.log> <baselineRoot> <branch.log> <branchRoot>
+node tools/test-baseline-diff.js <baseline.log> <branch.log>
+```
+
+### Jouster Quest test saves
+**Location:** `tools/quest-test-saves/`
+**Purpose:** Ready-made save files for testing Jouster Quest at different points in the game. See its README for
+how to load one.
+
 ## Tool Management Guidelines
 
 ### Adding New Tools

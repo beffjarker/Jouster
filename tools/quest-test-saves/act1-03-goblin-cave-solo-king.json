@@ -1,0 +1,54 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "BRAKA",
+      "classId": "warrior",
+      "level": 6,
+      "xp": 428,
+      "hp": 78,
+      "mp": 0,
+      "weaponId": "ironSword",
+      "armorId": "plateArmor",
+      "shieldId": "kiteShield"
+    }
+  ],
+  "gold": 85,
+  "inventory": {
+    "herb": 8,
+    "tonic": 1
+  },
+  "flags": {
+    "metKing": true,
+    "sawRuins": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "cleric",
+      "name": "Elin"
+    },
+    "thornwick": {
+      "classId": "ranger",
+      "name": "Fenn"
+    },
+    "brookhollow": {
+      "classId": "wizard",
+      "name": "Morwen"
+    },
+    "cave": {
+      "classId": "rogue",
+      "name": "Vex"
+    }
+  },
+  "explored": {},
+  "quests": {},
+  "mapId": "goblinCave",
+  "x": 2,
+  "y": 19,
+  "facing": "up",
+  "steps": 990,
+  "stepsSinceBattle": 1,
+  "playSeconds": 3960
+}

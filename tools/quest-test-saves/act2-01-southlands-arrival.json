@@ -1,0 +1,89 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "NOVA",
+      "classId": "paladin",
+      "level": 9,
+      "xp": 1070,
+      "hp": 82,
+      "mp": 24,
+      "weaponId": "oathBlade",
+      "armorId": "plateArmor",
+      "shieldId": "kiteShield"
+    },
+    {
+      "id": "tavern",
+      "name": "Bren",
+      "classId": "warrior",
+      "level": 8,
+      "xp": 893,
+      "hp": 94,
+      "mp": 0,
+      "weaponId": "ironSword",
+      "armorId": "plateArmor",
+      "shieldId": "kiteShield"
+    },
+    {
+      "id": "cave",
+      "name": "Morwen",
+      "classId": "wizard",
+      "level": 8,
+      "xp": 899,
+      "hp": 55,
+      "mp": 51,
+      "weaponId": "runeStaff",
+      "armorId": "sageRobe"
+    }
+  ],
+  "gold": 600,
+  "inventory": {
+    "herb": 10,
+    "tonic": 4,
+    "phoenixFeather": 1
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Bren"
+    },
+    "thornwick": {
+      "classId": "ranger",
+      "name": "Fenn"
+    },
+    "brookhollow": {
+      "classId": "rogue",
+      "name": "Nim"
+    },
+    "cave": {
+      "classId": "wizard",
+      "name": "Morwen"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "southlands",
+  "x": 30,
+  "y": 4,
+  "facing": "down",
+  "steps": 3600,
+  "stepsSinceBattle": 10,
+  "playSeconds": 14400
+}

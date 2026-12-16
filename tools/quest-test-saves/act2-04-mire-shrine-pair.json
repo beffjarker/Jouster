@@ -1,0 +1,81 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "DREN",
+      "classId": "warrior",
+      "level": 11,
+      "xp": 1749,
+      "hp": 128,
+      "mp": 0,
+      "weaponId": "sunSteelSword",
+      "armorId": "sunPlate",
+      "shieldId": "towerShield",
+      "accessoryId": "scarabAmulet"
+    },
+    {
+      "id": "brookhollow",
+      "name": "Morwen",
+      "classId": "wizard",
+      "level": 10,
+      "xp": 1221,
+      "hp": 73,
+      "mp": 61,
+      "weaponId": "mirageStaff",
+      "armorId": "mirageRobe",
+      "accessoryId": "scarabAmulet"
+    }
+  ],
+  "gold": 380,
+  "inventory": {
+    "herb": 5,
+    "potion": 4,
+    "tonic": 2,
+    "phoenixFeather": 1
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "rogue",
+      "name": "Nim"
+    },
+    "thornwick": {
+      "classId": "ranger",
+      "name": "Wren"
+    },
+    "brookhollow": {
+      "classId": "wizard",
+      "name": "Morwen"
+    },
+    "cave": {
+      "classId": "paladin",
+      "name": "Maren"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "mireShrine",
+  "x": 12,
+  "y": 13,
+  "facing": "up",
+  "steps": 5220,
+  "stepsSinceBattle": 5,
+  "playSeconds": 20880
+}

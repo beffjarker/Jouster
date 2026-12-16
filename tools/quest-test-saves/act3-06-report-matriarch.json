@@ -1,0 +1,97 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "LYRA",
+      "classId": "wizard",
+      "level": 15,
+      "xp": 3934,
+      "hp": 102,
+      "mp": 86,
+      "weaponId": "auroraStaff",
+      "armorId": "auroraRobe",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "tavern",
+      "name": "Cedric",
+      "classId": "paladin",
+      "level": 14,
+      "xp": 3381,
+      "hp": 136,
+      "mp": 34,
+      "weaponId": "glacierBlade",
+      "armorId": "glacierPlate",
+      "shieldId": "wyvernShield",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "cave",
+      "name": "Torvald",
+      "classId": "warrior",
+      "level": 14,
+      "xp": 2990,
+      "hp": 166,
+      "mp": 0,
+      "weaponId": "frostbrandSword",
+      "armorId": "glacierPlate",
+      "shieldId": "wyvernShield",
+      "accessoryId": "frostCharm"
+    }
+  ],
+  "gold": 1300,
+  "inventory": {
+    "herb": 3,
+    "potion": 6,
+    "tonic": 6,
+    "phoenixFeather": 2
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true,
+    "wyvernMatriarchDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "paladin",
+      "name": "Cedric"
+    },
+    "thornwick": {
+      "classId": "cleric",
+      "name": "Sera"
+    },
+    "brookhollow": {
+      "classId": "ranger",
+      "name": "Wren"
+    },
+    "cave": {
+      "classId": "warrior",
+      "name": "Torvald"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "aldmere",
+  "x": 6,
+  "y": 4,
+  "facing": "up",
+  "steps": 8370,
+  "stepsSinceBattle": 11,
+  "playSeconds": 33480
+}

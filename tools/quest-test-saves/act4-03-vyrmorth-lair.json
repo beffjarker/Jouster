@@ -1,0 +1,98 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "ARDEN",
+      "classId": "warrior",
+      "level": 18,
+      "xp": 6362,
+      "hp": 201,
+      "mp": 0,
+      "weaponId": "dragonfangSword",
+      "armorId": "dragonPlate",
+      "shieldId": "basaltShield",
+      "accessoryId": "emberHeart"
+    },
+    {
+      "id": "brookhollow",
+      "name": "Vex",
+      "classId": "rogue",
+      "level": 17,
+      "xp": 4882,
+      "hp": 132,
+      "mp": 0,
+      "weaponId": "emberDaggers",
+      "armorId": "drakehide",
+      "accessoryId": "emberHeart"
+    },
+    {
+      "id": "thornwick",
+      "name": "Elin",
+      "classId": "cleric",
+      "level": 17,
+      "xp": 5213,
+      "hp": 141,
+      "mp": 80,
+      "weaponId": "obsidianMace",
+      "armorId": "cinderMail",
+      "accessoryId": "emberHeart"
+    }
+  ],
+  "gold": 1200,
+  "inventory": {
+    "herb": 5,
+    "potion": 10,
+    "tonic": 6,
+    "phoenixFeather": 3
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true,
+    "wyvernMatriarchDefeated": true,
+    "actThreeComplete": true,
+    "dragonbaneForged": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "ranger",
+      "name": "Linden"
+    },
+    "thornwick": {
+      "classId": "cleric",
+      "name": "Elin"
+    },
+    "brookhollow": {
+      "classId": "rogue",
+      "name": "Vex"
+    },
+    "cave": {
+      "classId": "wizard",
+      "name": "Morwen"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "vyrmorthLair",
+  "x": 10,
+  "y": 13,
+  "facing": "up",
+  "steps": 10440,
+  "stepsSinceBattle": 2,
+  "playSeconds": 41760
+}

@@ -1,0 +1,97 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "TORA",
+      "classId": "warrior",
+      "level": 9,
+      "xp": 1041,
+      "hp": 102,
+      "mp": 0,
+      "weaponId": "ironSword",
+      "armorId": "plateArmor",
+      "shieldId": "kiteShield"
+    },
+    {
+      "id": "tavern",
+      "name": "Elin",
+      "classId": "cleric",
+      "level": 7,
+      "xp": 626,
+      "hp": 60,
+      "mp": 40,
+      "weaponId": "ironMace",
+      "armorId": "chainMail"
+    },
+    {
+      "id": "cave",
+      "name": "Vex",
+      "classId": "rogue",
+      "level": 6,
+      "xp": 375,
+      "hp": 54,
+      "mp": 0,
+      "weaponId": "steelDaggers",
+      "armorId": "leatherArmor"
+    }
+  ],
+  "gold": 410,
+  "inventory": {
+    "herb": 10,
+    "tonic": 4,
+    "phoenixFeather": 1
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true
+  },
+  "companionProgress": {
+    "thornwick": {
+      "level": 7,
+      "xp": 488
+    },
+    "brookhollow": {
+      "level": 5,
+      "xp": 217
+    }
+  },
+  "companions": {
+    "tavern": {
+      "classId": "cleric",
+      "name": "Elin"
+    },
+    "thornwick": {
+      "classId": "wizard",
+      "name": "Quill"
+    },
+    "brookhollow": {
+      "classId": "paladin",
+      "name": "Joan"
+    },
+    "cave": {
+      "classId": "rogue",
+      "name": "Vex"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "aldmere",
+  "x": 9,
+  "y": 25,
+  "facing": "left",
+  "steps": 3240,
+  "stepsSinceBattle": 5,
+  "playSeconds": 12960
+}

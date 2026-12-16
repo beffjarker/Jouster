@@ -1,0 +1,94 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "MIRA",
+      "classId": "cleric",
+      "level": 14,
+      "xp": 3036,
+      "hp": 36,
+      "mp": 10,
+      "weaponId": "rimeMace",
+      "armorId": "frostMail",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "tavern",
+      "name": "Hilda",
+      "classId": "warrior",
+      "level": 13,
+      "xp": 2662,
+      "hp": 0,
+      "mp": 0,
+      "weaponId": "frostbrandSword",
+      "armorId": "glacierPlate",
+      "shieldId": "wyvernShield",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "cave",
+      "name": "Quill",
+      "classId": "wizard",
+      "level": 13,
+      "xp": 2612,
+      "hp": 50,
+      "mp": 30,
+      "weaponId": "auroraStaff",
+      "armorId": "auroraRobe",
+      "accessoryId": "frostCharm"
+    }
+  ],
+  "gold": 520,
+  "inventory": {
+    "herb": 2,
+    "potion": 1,
+    "phoenixFeather": 1
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Hilda"
+    },
+    "thornwick": {
+      "classId": "rogue",
+      "name": "Kestrel"
+    },
+    "brookhollow": {
+      "classId": "ranger",
+      "name": "Fenn"
+    },
+    "cave": {
+      "classId": "wizard",
+      "name": "Quill"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "wyvernRoost",
+  "x": 10,
+  "y": 13,
+  "facing": "up",
+  "steps": 7560,
+  "stepsSinceBattle": 7,
+  "playSeconds": 30240
+}

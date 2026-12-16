@@ -1,0 +1,96 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "CORIN",
+      "classId": "ranger",
+      "level": 14,
+      "xp": 3037,
+      "hp": 120,
+      "mp": 30,
+      "weaponId": "wolfsbaneKnife",
+      "armorId": "frostMail",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "tavern",
+      "name": "Garrick",
+      "classId": "warrior",
+      "level": 13,
+      "xp": 2662,
+      "hp": 158,
+      "mp": 0,
+      "weaponId": "frostbrandSword",
+      "armorId": "glacierPlate",
+      "shieldId": "wyvernShield",
+      "accessoryId": "frostCharm"
+    },
+    {
+      "id": "thornwick",
+      "name": "Joan",
+      "classId": "paladin",
+      "level": 13,
+      "xp": 2722,
+      "hp": 130,
+      "mp": 32,
+      "weaponId": "glacierBlade",
+      "armorId": "glacierPlate",
+      "shieldId": "wyvernShield",
+      "accessoryId": "frostCharm"
+    }
+  ],
+  "gold": 650,
+  "inventory": {
+    "herb": 4,
+    "potion": 8,
+    "tonic": 5,
+    "phoenixFeather": 2
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true,
+    "actTwoComplete": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Garrick"
+    },
+    "thornwick": {
+      "classId": "paladin",
+      "name": "Joan"
+    },
+    "brookhollow": {
+      "classId": "wizard",
+      "name": "Morwen"
+    },
+    "cave": {
+      "classId": "cleric",
+      "name": "Elin"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "wyvernRoost",
+  "x": 10,
+  "y": 13,
+  "facing": "up",
+  "steps": 7290,
+  "stepsSinceBattle": 6,
+  "playSeconds": 29160
+}

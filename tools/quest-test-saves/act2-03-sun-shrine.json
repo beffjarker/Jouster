@@ -1,0 +1,92 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "ASHA",
+      "classId": "cleric",
+      "level": 11,
+      "xp": 1962,
+      "hp": 92,
+      "mp": 56,
+      "weaponId": "sunMace",
+      "armorId": "scaleMail",
+      "accessoryId": "scarabAmulet"
+    },
+    {
+      "id": "tavern",
+      "name": "Joan",
+      "classId": "paladin",
+      "level": 10,
+      "xp": 1476,
+      "hp": 98,
+      "mp": 26,
+      "weaponId": "aegisBlade",
+      "armorId": "sunPlate",
+      "shieldId": "towerShield",
+      "accessoryId": "scarabAmulet"
+    },
+    {
+      "id": "cave",
+      "name": "Zephyr",
+      "classId": "wizard",
+      "level": 10,
+      "xp": 1553,
+      "hp": 73,
+      "mp": 61,
+      "weaponId": "mirageStaff",
+      "armorId": "mirageRobe",
+      "accessoryId": "scarabAmulet"
+    }
+  ],
+  "gold": 450,
+  "inventory": {
+    "herb": 6,
+    "potion": 5,
+    "tonic": 4,
+    "phoenixFeather": 2
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "paladin",
+      "name": "Joan"
+    },
+    "thornwick": {
+      "classId": "warrior",
+      "name": "Torvald"
+    },
+    "brookhollow": {
+      "classId": "ranger",
+      "name": "Wren"
+    },
+    "cave": {
+      "classId": "wizard",
+      "name": "Zephyr"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "sunShrine",
+  "x": 9,
+  "y": 13,
+  "facing": "up",
+  "steps": 4680,
+  "stepsSinceBattle": 10,
+  "playSeconds": 18720
+}

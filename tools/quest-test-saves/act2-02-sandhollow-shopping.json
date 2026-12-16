@@ -1,0 +1,87 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "JUNO",
+      "classId": "ranger",
+      "level": 10,
+      "xp": 1313,
+      "hp": 78,
+      "mp": 22,
+      "weaponId": "longKnife",
+      "armorId": "chainMail"
+    },
+    {
+      "id": "thornwick",
+      "name": "Cedric",
+      "classId": "paladin",
+      "level": 9,
+      "xp": 953,
+      "hp": 82,
+      "mp": 24,
+      "weaponId": "oathBlade",
+      "armorId": "plateArmor",
+      "shieldId": "kiteShield"
+    },
+    {
+      "id": "brookhollow",
+      "name": "Nim",
+      "classId": "rogue",
+      "level": 9,
+      "xp": 980,
+      "hp": 72,
+      "mp": 0,
+      "weaponId": "steelDaggers",
+      "armorId": "leatherArmor"
+    }
+  ],
+  "gold": 3000,
+  "inventory": {
+    "herb": 8,
+    "tonic": 3
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "wizard",
+      "name": "Morwen"
+    },
+    "thornwick": {
+      "classId": "paladin",
+      "name": "Cedric"
+    },
+    "brookhollow": {
+      "classId": "rogue",
+      "name": "Nim"
+    },
+    "cave": {
+      "classId": "cleric",
+      "name": "Elin"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "sandhollow",
+  "x": 12,
+  "y": 12,
+  "facing": "up",
+  "steps": 4050,
+  "stepsSinceBattle": 8,
+  "playSeconds": 16200
+}

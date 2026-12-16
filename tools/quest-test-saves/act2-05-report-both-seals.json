@@ -1,0 +1,93 @@
+{
+  "version": 4,
+  "party": [
+    {
+      "id": "hero",
+      "name": "PIP",
+      "classId": "rogue",
+      "level": 12,
+      "xp": 2136,
+      "hp": 98,
+      "mp": 0,
+      "weaponId": "fangDaggers",
+      "armorId": "shadowLeather",
+      "accessoryId": "scarabAmulet"
+    },
+    {
+      "id": "thornwick",
+      "name": "Cedric",
+      "classId": "paladin",
+      "level": 11,
+      "xp": 1722,
+      "hp": 104,
+      "mp": 28,
+      "weaponId": "aegisBlade",
+      "armorId": "sunPlate",
+      "shieldId": "towerShield",
+      "accessoryId": "scarabAmulet"
+    },
+    {
+      "id": "cave",
+      "name": "Ivo",
+      "classId": "cleric",
+      "level": 11,
+      "xp": 1955,
+      "hp": 92,
+      "mp": 56,
+      "weaponId": "sunMace",
+      "armorId": "scaleMail",
+      "accessoryId": "scarabAmulet"
+    }
+  ],
+  "gold": 900,
+  "inventory": {
+    "herb": 6,
+    "potion": 3,
+    "tonic": 2
+  },
+  "flags": {
+    "metKing": true,
+    "bossDefeated": true,
+    "actOneComplete": true,
+    "sawRuins": true,
+    "alphaWolfDefeated": true,
+    "boneCaptainDefeated": true,
+    "giantToadDefeated": true,
+    "goblinChiefDefeated": true,
+    "sandWyrmDefeated": true,
+    "marshWitchDefeated": true
+  },
+  "companionProgress": {},
+  "companions": {
+    "tavern": {
+      "classId": "warrior",
+      "name": "Garrick"
+    },
+    "thornwick": {
+      "classId": "paladin",
+      "name": "Cedric"
+    },
+    "brookhollow": {
+      "classId": "ranger",
+      "name": "Linden"
+    },
+    "cave": {
+      "classId": "cleric",
+      "name": "Ivo"
+    }
+  },
+  "explored": {},
+  "quests": {
+    "tavern": "done",
+    "thornwick": "done",
+    "brookhollow": "done",
+    "cave": "done"
+  },
+  "mapId": "aldmere",
+  "x": 6,
+  "y": 4,
+  "facing": "up",
+  "steps": 5670,
+  "stepsSinceBattle": 6,
+  "playSeconds": 22680
+}
