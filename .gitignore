@@ -104,10 +104,6 @@ vulnerability-report.json
 # Personal development journal - NEVER COMMIT (local workspace only)
 dev-journal/
 
-# Personal developer tools and utilities - NEVER COMMIT (contains API keys)
-dev-tools/
-dev-tools/.env
-dev-tools/node_modules/
 
 
 .claude/worktrees

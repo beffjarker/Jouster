@@ -78,7 +78,6 @@ Run verification commands FIRST, read the output, THEN make informed statements.
 .env.production         # Production credentials
 aws/credentials         # AWS IAM credentials
 aws/config              # AWS region configuration
-dev-tools/.env          # GitHub tokens, API keys
 ```
 
 **How to Use Credentials:**
@@ -285,13 +284,11 @@ del temp-node-version.txt
 
 ### 6. GitHub Token & Permissions
 
-**Check Token Scopes (if dev-tools configured):**
+**Check Token Scopes (GitHub CLI login):**
 ```bash
-cd dev-tools
-node github/check-token-scopes.js > temp-scopes.txt 2>&1
+gh auth status > temp-scopes.txt 2>&1
 type temp-scopes.txt
 del temp-scopes.txt
-cd ..
 ```
 
 **Test GitHub API Access:**
@@ -439,8 +436,7 @@ type temp-deploy.txt
 
 ```bash
 # ALWAYS CHECK FIRST
-cd dev-tools
-node github/check-token-scopes.js > temp-scopes.txt 2>&1
+gh auth status > temp-scopes.txt 2>&1
 type temp-scopes.txt
 
 # If output shows scopes:
