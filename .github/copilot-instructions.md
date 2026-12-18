@@ -86,7 +86,7 @@ docs: update guide
 ## Security Critical
 
 - **Never commit:** secrets, API keys, credentials (.env only)
-- **Never reference:** dev-journal/ or dev-tools/ in public PRs/docs (may contain PII)
+- **Never reference:** dev-journal/ in public PRs/docs (may contain PII)
 - **Never expose:** API keys in logs or console output
 - **Always validate:** user input, sanitize output
 
@@ -148,7 +148,7 @@ find . -name "*.ts" > tmp/files.txt && cat tmp/files.txt
 - Write and update tests and documentation with every change
 - Use Conventional Commits and proper branch naming
 - Never commit secrets or sensitive data (API keys in .env only)
-- Never reference dev-journal/ or dev-tools/ in public PRs or documentation (exception: these instructions only - may contain PII/credentials)
+- Never reference dev-journal/ in public PRs or documentation (exception: these instructions only - may contain PII/credentials)
 - Always review Copilot/LLM suggestions for correctness, security, and style
 - **Always include verification recommendations in responses**
 - When debugging, document your investigation process and findings
@@ -174,13 +174,12 @@ find . -name "*.ts" > tmp/files.txt && cat tmp/files.txt
   - `bin/`: Executable scripts
   - `tmp/`: Temporary files for command output (gitignored)
   - `dev-journal/`: Personal notes, work tracking, internal documentation (gitignored, local only)
-  - `dev-tools/`: Retired private tools folder (gitignored); its tools moved to `tools/` here or to private repos
 - Each app/lib may have its own `src/` with `lib/`, `assets/`, `environments/`.
 - **Nx conventions:** Use `project.json` in app/lib roots, and centralized config in `nx.json`, `workspace.json`, `tsconfig.base.json`.
 - **Reuse:** Reference shared code from `libs/`—never duplicate logic in `apps/`.
 - **Infrastructure:** Follow `modules/`, `nonprod/`, `prod/` folder patterns.
 - **Naming:** Use consistent naming for files, folders, and symbols. Example: `user-profile.service.ts` (kebab-case).
-- **Local-only folders:** Always use relative paths for `tmp/`, `dev-journal/`, and `dev-tools/` - never absolute paths
+- **Local-only folders:** Always use relative paths for `tmp/` and `dev-journal/` - never absolute paths
 
 ---
 
@@ -381,14 +380,14 @@ class UserProfile {}
 - **Atlassian API keys:** Use from .env for Rally/Confluence access, never commit or expose publicly
 - Validate all user input; sanitize outputs.
 - Run dependency vulnerability scans regularly.
-- **Never** reference `dev-journal/` or `dev-tools/` in public PRs, documentation, or external communications.
-  - `dev-journal/` and `dev-tools/` are private workspace folders (in `.gitignore`)
-  - Used for personal notes, work tracking, internal documentation, and development utilities only
-  - **EXCEPTION:** These instructions (`.github/copilot-instructions.md`) are the ONLY place where dev-journal/dev-tools may be referenced
+- **Never** reference `dev-journal/` in public PRs, documentation, or external communications.
+  - `dev-journal/` is a private workspace folder (in `.gitignore`)
+  - Used for personal notes, work tracking and internal documentation only
+  - **EXCEPTION:** These instructions (`.github/copilot-instructions.md`) are the ONLY place where dev-journal may be referenced
     - _Yes, we see the irony of documenting "never reference dev-journal" while referencing it here_ 😄
     - Instructions are internal documentation for the team
     - Instructions are in source control, not in public-facing docs or PRs
-  - **SECURITY CRITICAL:** Do NOT include dev-journal or dev-tools content in:
+  - **SECURITY CRITICAL:** Do NOT include dev-journal content in:
     - PR titles or descriptions
     - Commit messages
     - Public documentation (README, wiki, external docs)
@@ -399,8 +398,7 @@ class UserProfile {}
     - API keys or credentials during testing
     - Customer names or sensitive business data
     - Unreviewed thoughts or incomplete analysis
-    - Proprietary tooling or scripts
-  - Always use relative paths (e.g., `dev-journal/notes.md` or `dev-tools/scripts/analyze.js`, not `C:\dev\digital-platform\dev-journal\notes.md`)
+  - Always use relative paths (e.g., `dev-journal/notes.md`, not `C:\dev\digital-platform\dev-journal\notes.md`)
 - **Never** expose API keys, tokens, or credentials in logs, console output, or error messages
 
 ---

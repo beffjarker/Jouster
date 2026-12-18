@@ -218,16 +218,16 @@ del temp-npm-install.txt
 
 ❌ **WRONG:**
 ```powershell
-node dev-tools/github/add-pr-comment.js --pr 10
+node tools/lint-baseline-diff.js base.log base branch.log .
 # No output visible - script may have errors
 ```
 
 ✅ **CORRECT:**
 ```powershell
-node dev-tools/github/add-pr-comment.js --pr 10 > temp-pr-comment.txt 2>&1
-type temp-pr-comment.txt
+node tools/lint-baseline-diff.js base.log base branch.log . > temp-lint-diff.txt 2>&1
+type temp-lint-diff.txt
 # Can see success message, errors, or issues
-del temp-pr-comment.txt
+del temp-lint-diff.txt
 ```
 
 ---
